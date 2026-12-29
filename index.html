@@ -260,6 +260,20 @@
               <input type="number" id="anim-fps" value="6" min="1" max="60" step="1" />
             </label>
           </div>
+              <label class="field">Direction (8-Way)
+      <select id="anim-dir-select">
+        <option value="ALL">ALL (Default / Fallback)</option>
+        <option value="N">N (North / Up)</option>
+        <option value="NE">NE (North-East)</option>
+        <option value="E">E (East / Right)</option>
+        <option value="SE">SE (South-East)</option>
+        <option value="S">S (South / Down)</option>
+        <option value="SW">SW (South-West)</option>
+        <option value="W">W (West / Left)</option>
+        <option value="NW">NW (North-West)</option>
+      </select>
+    </label>
+
           <div class="grid-2">
             <label class="field">Easing Curve
               <select id="anim-easing">
@@ -278,6 +292,29 @@
                 <option value="once">Once</option>
               </select>
             </label>
+          </div>
+                    <!-- Easing Frame Range -->
+          <div class="grid-2">
+            <label class="field">Ease Start Frame
+              <input type="number" id="anim-ease-start" value="1" min="1" step="1" />
+            </label>
+            <label class="field">Ease End Frame
+              <input type="number" id="anim-ease-end" value="1" min="1" step="1" />
+            </label>
+          </div>
+
+          <!-- Nearest-Neighbor Frame Upscaler -->
+          <div class="row" style="gap:4px; align-items:flex-end;">
+            <label class="field" style="flex:1;">Upscale (Nearest Neighbor)
+              <select id="anim-upscale-factor">
+                <option value="2">2× (crisp)</option>
+                <option value="3">3× (crisp)</option>
+                <option value="4">4× (crisp)</option>
+                <option value="6">6× (crisp)</option>
+                <option value="8">8× (crisp)</option>
+              </select>
+            </label>
+            <button class="btn btn-solid" id="btn-anim-upscale" title="Upscale all frames in current state using nearest-neighbor">⬆ Upscale All</button>
           </div>
 
           <!-- Mini Preview & Playback Controls -->

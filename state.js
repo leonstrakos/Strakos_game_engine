@@ -1,8 +1,103 @@
-// state.js — Centralized editor state, offscreen buffers, and Undo/Redo history
+// state.js — Central application state, Undo/Redo history, and autosave
 
-const canvas = document.getElementById('editor-canvas');
-const ctx = canvas.getContext('2d');
+const AUTOSAVE_KEY = 'isocraft_studio_autosave_v3';
+const MAX_HISTORY = 40;
+const DIR_LIST = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
+
+function createDefaultAnimations() {
+  const mk = (fps, easing, loopMode) => ({
+    fps,
+    easing,
+    loopMode,
+    easeStart: null,
+    easeEnd: null,
+    frames: [],
+    dirFps: {}, // per-direction FPS overrides, e.g. { N: 6, S: 10, E: 8 }
+    directions: { N: [], NE: [], E: [], SE: [], S: [], SW: [], W: [], NW: [] }
+  });
+  return {
+    idle: mk(4, 'linear', 'loop'),
+    walk: mk(8, 'linear', 'loop'),
+    action: mk(8, 'easeOut', 'once')
+  };
+}
+
+const state = {
+  tool: 'pan',
+  camera: { x: 0, y: 0, zoom: 1 },
+  gameCam: { show: false, x: 0, y: 0, w: 480, h: 270, zoom: 1 },
+  spawn: { x: 0, y: 0 },
+
+  images: [], // { id, name, img, src, x, y, scale, opacity, visible }
+  selectedImageId: null,
+  snapToGrid: false,
+
+  grid: {
+    visible: true,
+    opacity: 0.45,
+    mode: 'standard', // 'standard' | 'custom3pt' | 'line2'
+    ox: 0, oy: 0,
+    w: 64, h: 32,
+    ux: 32, uy: 16,
+    vx: -32, vy: 16,
+    cols: 16, rows: 16
+  },
+  gridPts: [],
+  lineGridPts: [],
+  vertexOffsets: new Map(),
+  selectedVertices: new Set(),
+  snapVertices: false,
+  marquee: null,
+  dragVertexOrigins: new Map(),
+  vertexDirty: false,
+
+  tiles: new Map(),
+  walls: [],
+  obstacles: [],
+  activePoly: null,
+  ysortZones: [],
+  ysortDraft: { step: 0, x1: 0, y1: 0, x2: 0, y2: 0, bx: 0, by: 0 },
+
+  show: { tiles: true, walls: true, mask: true, ysort: true },
+  brushSize: 16,
+  brushFeather: 0,
+
+  player: {
+    x: 0, y: 0,
+    targetX: null, targetY: null,
+    speed: 240,
+    walkSpeed: 240,
+    runSpeed: 420,
+    moveMode: 'walk', // 'walk' | 'run'
+    scale: 1.0,
+    facing: 1, dir: 'S', _dirMirrored: false, bob: 0,
+    animState: 'idle',
+    animTime: 0,
+    sprite: null, spriteSrc: null
+  },
+  followPlayer: false,
+
+  animations: createDefaultAnimations(),
+  selectedAnimState: 'idle',
+  selectedAnimDir: 'ALL',
+  animPreviewPlaying: true,
+  animPreviewTime: 0,
+  mirrorLeftRight: true,
+
+  pointer: { sx: 0, sy: 0, wx: 0, wy: 0, down: false, button: 0 },
+  drag: { sx: 0, sy: 0, camX: 0, camY: 0, imgX: 0, imgY: 0, gcX: 0, gcY: 0, wx: 0, wy: 0 },
+  keys: new Set(),
+  spaceDown: false,
+  strokeDirty: false,
+  imgDragDirty: false,
+
+  history: [],
+  historyIdx: -1
+};
+
 const viewport = document.getElementById('viewport');
+const canvas = document.getElementById('canvas') || document.querySelector('#viewport canvas') || document.querySelector('canvas');
+const ctx = canvas.getContext('2d');
 
 const MASK_SIZE = 2048;
 const MASK_HALF = MASK_SIZE / 2;
@@ -10,95 +105,21 @@ const maskCanvas = document.createElement('canvas');
 maskCanvas.width = MASK_SIZE;
 maskCanvas.height = MASK_SIZE;
 const maskCtx = maskCanvas.getContext('2d');
-maskCtx.imageSmoothingEnabled = false;
 
 const compCanvas = document.createElement('canvas');
 const compCtx = compCanvas.getContext('2d');
 
-const state = {
-  tool: 'pan',
-  camera: { x: 0, y: 0, zoom: 1.0 },
-  gameCam: { show: false, x: 0, y: 0, w: 480, h: 270, zoom: 1.0 },
-  grid: {
-    visible: true,
-    mode: 'standard',
-    ox: 0, oy: 0,
-    ux: 32, uy: 16,
-    vx: -32, vy: 16,
-    w: 64, h: 32,
-    cols: 12,
-    rows: 12,
-    opacity: 0.35
-  },
-  vertexOffsets: new Map(),
-  show: { tiles: true, walls: true, mask: true, ysort: true },
-  brushSize: 1,
-  brushFeather: 0,
-  snapToGrid: false,
-  snapVertices: false,
-  followPlayer: true,
-
-  images: [],
-  selectedImageId: null,
-  tiles: new Map(),
-  walls: [],
-  obstacles: [],
-  ysortZones: [],
-  spawn: { x: 0, y: 0 },
-
-  // Animation states with easing, loop mode, and frame strip
-  animations: {
-    idle: { fps: 4, easing: 'linear', loopMode: 'loop', frames: [] },
-    walk: { fps: 8, easing: 'linear', loopMode: 'loop', frames: [] },
-    action: { fps: 8, easing: 'easeOut', loopMode: 'once', frames: [] }
-  },
-  selectedAnimState: 'idle',
-
-  gridPts: [],
-  lineGridPts: [],
-  selectedVertices: new Set(),
-  dragVertexOrigins: new Map(),
-  marquee: null,
-  vertexDirty: false,
-  activePoly: null,
-  ysortDraft: { step: 0, x1: 0, y1: 0, x2: 0, y2: 0, bx: 0, by: 0 },
-
-  player: {
-    x: 0, y: 0, targetX: null, targetY: null,
-    speed: 140, scale: 1.0, radius: 5,
-    sprite: null, spriteSrc: null, facing: 1, bob: 0,
-    animState: 'idle', animTime: 0
-  },
-
-  pointer: { sx: 0, sy: 0, wx: 0, wy: 0, down: false, button: 0 },
-  spaceDown: false,
-  keys: new Set(),
-  drag: { sx: 0, sy: 0, wx: 0, wy: 0, camX: 0, camY: 0, imgX: 0, imgY: 0, gcX: 0, gcY: 0 },
-  strokeDirty: false,
-  imgDragDirty: false
-};
-
-const MAX_HISTORY = 40;
-const AUTOSAVE_KEY = 'isocraft_autosave_v2';
-let history = [];
-let historyIndex = -1;
-let autosaveTimer = null;
-
 function showToast(msg) {
   const el = document.getElementById('toast');
+  if (!el) return;
   el.textContent = msg;
-  el.classList.add('show');
+  el.style.display = 'block';
   clearTimeout(showToast._t);
-  showToast._t = setTimeout(() => el.classList.remove('show'), 2000);
+  showToast._t = setTimeout(() => { el.style.display = 'none'; }, 2400);
 }
 
-function scheduleAutosave() {
-  clearTimeout(autosaveTimer);
-  autosaveTimer = setTimeout(() => {
-    try {
-      localStorage.setItem(AUTOSAVE_KEY, JSON.stringify(captureSnapshot()));
-    } catch (e) {}
-  }, 500);
+function getSelectedImage() {
+  return state.images.find(i => i.id === state.selectedImageId) || null;
 }
 
 function captureSnapshot() {
@@ -106,89 +127,96 @@ function captureSnapshot() {
     grid: { ...state.grid },
     gameCam: { ...state.gameCam },
     spawn: { ...state.spawn },
-    vertexOffsets: Array.from(state.vertexOffsets.entries()).map(([k, v]) => [k, { ...v }]),
-    lineGridPts: JSON.parse(JSON.stringify(state.lineGridPts)),
-    images: state.images.map(i => ({
-      id: i.id, name: i.name, x: i.x, y: i.y, scale: i.scale,
-      opacity: i.opacity, visible: i.visible, src: i.src
-    })),
-    selectedImageId: state.selectedImageId,
+    playerSpeeds: {
+      walkSpeed: state.player.walkSpeed,
+      runSpeed: state.player.runSpeed,
+      moveMode: state.player.moveMode
+    },
+    lineGridPts: state.lineGridPts.map(p => ({ ...p })),
+    vertexOffsets: Array.from(state.vertexOffsets.entries()).map(([k, v]) => ({ key: k, dx: v.dx, dy: v.dy })),
     tiles: Array.from(state.tiles.entries()),
-    walls: JSON.parse(JSON.stringify(state.walls)),
-    obstacles: JSON.parse(JSON.stringify(state.obstacles)),
-    ysortZones: JSON.parse(JSON.stringify(state.ysortZones)),
-    maskData: maskCanvas.toDataURL('image/png')
+    walls: state.walls.map(w => w.map(p => ({ ...p }))),
+    obstacles: state.obstacles.map(o => o.map(p => ({ ...p }))),
+    ysortZones: state.ysortZones.map(z => ({ ...z, box: { ...z.box } })),
+    imagesMeta: state.images.map(i => ({ id: i.id, name: i.name, x: i.x, y: i.y, scale: i.scale, opacity: i.opacity, visible: i.visible, src: i.src })),
+    maskDataUrl: maskCanvas.toDataURL('image/png')
   };
 }
 
 function pushHistory() {
   const snap = captureSnapshot();
-  history = history.slice(0, historyIndex + 1);
-  history.push(snap);
-  if (history.length > MAX_HISTORY) history.shift();
-  else historyIndex++;
-  updateHistoryUI();
-  scheduleAutosave();
+  if (state.historyIdx < state.history.length - 1) {
+    state.history = state.history.slice(0, state.historyIdx + 1);
+  }
+  state.history.push(snap);
+  if (state.history.length > MAX_HISTORY) state.history.shift();
+  else state.historyIdx++;
+  updateUndoRedoUI();
+  try { localStorage.setItem(AUTOSAVE_KEY, JSON.stringify(snap)); } catch (e) {}
 }
 
 function restoreSnapshot(snap) {
+  if (!snap) return;
   Object.assign(state.grid, snap.grid);
   if (snap.gameCam) Object.assign(state.gameCam, snap.gameCam);
   if (snap.spawn) { state.spawn = { ...snap.spawn }; syncSpawnUI(); }
-  state.vertexOffsets = new Map((snap.vertexOffsets || []).map(([k, v]) => [k, { ...v }]));
-  state.lineGridPts = JSON.parse(JSON.stringify(snap.lineGridPts || []));
-  syncGridUI();
+  if (snap.playerSpeeds) {
+    state.player.walkSpeed = snap.playerSpeeds.walkSpeed ?? state.player.walkSpeed;
+    state.player.runSpeed = snap.playerSpeeds.runSpeed ?? state.player.runSpeed;
+    state.player.moveMode = snap.playerSpeeds.moveMode ?? state.player.moveMode;
+    state.player.speed = state.player.moveMode === 'run' ? state.player.runSpeed : state.player.walkSpeed;
+    if (typeof syncPlayerSpeedUI === 'function') syncPlayerSpeedUI();
+  }
+  state.lineGridPts = Array.isArray(snap.lineGridPts) ? snap.lineGridPts.map(p => ({ ...p })) : [];
+  state.vertexOffsets.clear();
+  if (Array.isArray(snap.vertexOffsets)) {
+    snap.vertexOffsets.forEach(o => state.vertexOffsets.set(o.key, { dx: o.dx, dy: o.dy }));
+  }
+  state.tiles = new Map(snap.tiles || []);
+  state.walls = (snap.walls || []).map(w => w.map(p => ({ ...p })));
+  state.obstacles = (snap.obstacles || []).map(o => o.map(p => ({ ...p })));
+  state.ysortZones = (snap.ysortZones || []).map(z => ({ ...z, box: { ...z.box } }));
 
-  state.tiles = new Map(snap.tiles);
-  state.walls = JSON.parse(JSON.stringify(snap.walls));
-  state.obstacles = JSON.parse(JSON.stringify(snap.obstacles));
-  state.ysortZones = JSON.parse(JSON.stringify(snap.ysortZones));
-  state.selectedImageId = snap.selectedImageId;
-
-  const oldById = new Map(state.images.map(i => [i.id, i]));
-  state.images = [];
-  for (const meta of (snap.images || [])) {
-    const existing = oldById.get(meta.id);
-    if (existing && existing.src === meta.src) {
-      state.images.push({ ...meta, img: existing.img });
-    } else if (meta.src) {
-      const img = new Image();
-      const entry = { ...meta, img };
-      img.onload = () => renderLayerList();
-      img.src = meta.src;
-      state.images.push(entry);
+  if (Array.isArray(snap.imagesMeta)) {
+    const imgCache = new Map(state.images.map(i => [i.id, i.img]));
+    state.images = snap.imagesMeta.map(m => {
+      let img = imgCache.get(m.id);
+      if (!img) { img = new Image(); img.src = m.src; }
+      return { ...m, img };
+    });
+    if (!state.images.some(i => i.id === state.selectedImageId)) {
+      state.selectedImageId = state.images[0]?.id || null;
     }
   }
 
   maskCtx.clearRect(0, 0, MASK_SIZE, MASK_SIZE);
-  if (snap.maskData) {
-    const mImg = new Image();
-    mImg.onload = () => maskCtx.drawImage(mImg, 0, 0);
-    mImg.src = snap.maskData;
+  if (snap.maskDataUrl) {
+    const m = new Image();
+    m.onload = () => maskCtx.drawImage(m, 0, 0);
+    m.src = snap.maskDataUrl;
   }
-
-  renderLayerList();
-  renderYSortList();
-  updateStats();
-  updateHistoryUI();
+  syncGridUI(); renderLayerList(); renderYSortList(); updateStats(); updateActionBar();
 }
 
 function undo() {
-  if (historyIndex <= 0) return;
-  historyIndex--;
-  restoreSnapshot(history[historyIndex]);
+  if (state.historyIdx <= 0) return;
+  state.historyIdx--;
+  restoreSnapshot(state.history[state.historyIdx]);
+  updateUndoRedoUI();
   showToast('Undo');
 }
 
 function redo() {
-  if (historyIndex >= history.length - 1) return;
-  historyIndex++;
-  restoreSnapshot(history[historyIndex]);
+  if (state.historyIdx >= state.history.length - 1) return;
+  state.historyIdx++;
+  restoreSnapshot(state.history[state.historyIdx]);
+  updateUndoRedoUI();
   showToast('Redo');
 }
 
-function updateHistoryUI() {
-  document.getElementById('btn-undo').disabled = historyIndex <= 0;
-  document.getElementById('btn-redo').disabled = historyIndex >= history.length - 1;
-  document.getElementById('history-count').textContent = `${historyIndex + 1}/${history.length}`;
+function updateUndoRedoUI() {
+  const bu = document.getElementById('btn-undo');
+  const br = document.getElementById('btn-redo');
+  if (bu) bu.disabled = state.historyIdx <= 0;
+  if (br) br.disabled = state.historyIdx >= state.history.length - 1;
 }

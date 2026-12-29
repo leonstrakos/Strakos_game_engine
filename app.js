@@ -1,4 +1,4 @@
-// app.js — Main editor loop, pointer/keyboard events, UI wiring, and JSON Import/Export
+// app.js — Main editor loop, pointer/keyboard events, UI wiring, speed presets, cache clear, and JSON Import/Export
 
 const HINTS = {
   pan: 'Drag to pan • Scroll to zoom • Shortcuts: W=Walk, S=Block, E=Erase Tile, T=Test',
@@ -17,8 +17,102 @@ const HINTS = {
   mask_behind: 'Hard pixel-perfect brush (0 feather default) — paint pixels that cover the player',
   mask_erase: 'Erase mask pixels',
   ysort: 'Step 1/3: Click LEFT base/feet point of the object on the floor',
-  play: 'Playtest Mode (T to exit): WASD / Arrows or Click-to-Move • Watch BEHIND/IN FRONT badges live!'
+  play: 'Playtest Mode (T to exit): WASD / Arrows (Hold Shift to Run) or Click-to-Move'
 };
+
+function clearEditorCache() {
+  localStorage.removeItem(AUTOSAVE_KEY);
+  state.animations = createDefaultAnimations();
+  if (typeof renderAnimStrip === 'function') renderAnimStrip();
+  if (typeof showToast === 'function') showToast('Cache cleared! Reloading...');
+  setTimeout(() => {
+    window.location.href = window.location.pathname + '?v=' + Date.now();
+  }, 350);
+}
+
+function syncPlayerSpeedUI() {
+  const walkEl = document.getElementById('player-walk-speed');
+  const walkVal = document.getElementById('player-walk-speed-val');
+  const runEl = document.getElementById('player-run-speed');
+  const runVal = document.getElementById('player-run-speed-val');
+  const activeEl = document.getElementById('player-speed');
+  const modeWalk = document.getElementById('btn-mode-walk');
+  const modeRun = document.getElementById('btn-mode-run');
+
+  if (walkEl) walkEl.value = state.player.walkSpeed;
+  if (walkVal) walkVal.textContent = `${state.player.walkSpeed} px/s`;
+  if (runEl) runEl.value = state.player.runSpeed;
+  if (runVal) runVal.textContent = `${state.player.runSpeed} px/s`;
+  if (activeEl) activeEl.value = state.player.speed;
+  if (modeWalk) modeWalk.classList.toggle('active', state.player.moveMode === 'walk');
+  if (modeRun) modeRun.classList.toggle('active', state.player.moveMode === 'run');
+}
+
+function setMoveMode(mode) {
+  state.player.moveMode = mode === 'run' ? 'run' : 'walk';
+  state.player.speed = state.player.moveMode === 'run' ? state.player.runSpeed : state.player.walkSpeed;
+  syncPlayerSpeedUI();
+}
+
+function injectSpeedAndCacheUI() {
+  // Inject Clear Cache button in toolbar if missing
+  const toolbar = document.getElementById('toolbar-tools');
+  if (toolbar && !document.getElementById('btn-clear-cache')) {
+    const btn = document.createElement('button');
+    btn.id = 'btn-clear-cache';
+    btn.className = 'btn btn-danger';
+    btn.title = 'Clear autosaved cache & reload fresh files';
+    btn.textContent = '🗑️ Clear Cache';
+    btn.style.marginLeft = '6px';
+    btn.addEventListener('click', clearEditorCache);
+    toolbar.appendChild(btn);
+  }
+
+  // Inject Walk / Run speed sliders right next to #player-speed if missing
+  const speedInput = document.getElementById('player-speed');
+  if (speedInput && !document.getElementById('player-walk-speed')) {
+    const panel = document.createElement('div');
+    panel.id = 'player-speed-presets';
+    panel.style.cssText = 'display:flex;flex-direction:column;gap:6px;margin-top:6px;padding:6px;background:rgba(15,23,42,0.6);border:1px solid #334155;border-radius:6px;font-size:11px;';
+    panel.innerHTML = `
+      <div style="display:flex;gap:4px;">
+        <button id="btn-mode-walk" class="btn active" type="button" style="flex:1;padding:3px 6px;">🚶 Walk</button>
+        <button id="btn-mode-run" class="btn" type="button" style="flex:1;padding:3px 6px;">🏃 Run</button>
+      </div>
+      <label style="display:flex;justify-content:space-between;align-items:center;">
+        <span>Walk Speed</span>
+        <span id="player-walk-speed-val">${state.player.walkSpeed} px/s</span>
+      </label>
+      <input id="player-walk-speed" type="range" min="40" max="600" step="10" value="${state.player.walkSpeed}" />
+      <label style="display:flex;justify-content:space-between;align-items:center;">
+        <span>Run Speed</span>
+        <span id="player-run-speed-val">${state.player.runSpeed} px/s</span>
+      </label>
+      <input id="player-run-speed" type="range" min="80" max="900" step="10" value="${state.player.runSpeed}" />
+      <span style="color:#94a3b8;font-size:10px;">Hold Shift in Playtest to temporarily Run.</span>
+    `;
+    const parent = speedInput.closest('div') || speedInput.parentElement;
+    if (parent && parent.parentElement) {
+      parent.parentElement.insertBefore(panel, parent.nextSibling);
+    }
+
+    document.getElementById('btn-mode-walk').addEventListener('click', () => setMoveMode('walk'));
+    document.getElementById('btn-mode-run').addEventListener('click', () => setMoveMode('run'));
+    document.getElementById('player-walk-speed').addEventListener('input', e => {
+      state.player.walkSpeed = Number(e.target.value) || 240;
+      if (state.player.moveMode === 'walk') state.player.speed = state.player.walkSpeed;
+      syncPlayerSpeedUI();
+    });
+    document.getElementById('player-run-speed').addEventListener('input', e => {
+      state.player.runSpeed = Number(e.target.value) || 420;
+      if (state.player.moveMode === 'run') state.player.speed = state.player.runSpeed;
+      syncPlayerSpeedUI();
+    });
+    document.getElementById('player-walk-speed').addEventListener('change', () => pushHistory());
+    document.getElementById('player-run-speed').addEventListener('change', () => pushHistory());
+  }
+  syncPlayerSpeedUI();
+}
 
 function setTool(tool) {
   if (tool !== 'wall_line' && tool !== 'wall_poly') cancelActivePoly();
@@ -236,13 +330,16 @@ function loop(now) {
 
     if (dx !== 0 || dy !== 0) {
       state.player.animState = 'walk';
+      state.player.dir = vectorToDir8(dx, dy);
       if (dx !== 0) state.player.facing = dx > 0 ? 1 : -1;
-      const step = state.player.speed * dt;
+      const isRunning = state.keys.has('shift') || state.player.moveMode === 'run';
+      const activeSpeed = isRunning ? state.player.runSpeed : state.player.walkSpeed;
+      const step = activeSpeed * dt;
       const nx = state.player.x + dx * step;
       const ny = state.player.y + dy * step;
       if (!isColliding(nx, state.player.y)) state.player.x = nx;
       if (!isColliding(state.player.x, ny)) state.player.y = ny;
-      state.player.bob += dt * 14;
+      state.player.bob += dt * (isRunning ? 20 : 14);
     } else {
       state.player.animState = 'idle';
       state.player.bob = 0;
@@ -741,7 +838,13 @@ document.getElementById('btn-clear-mask').addEventListener('click', () => { mask
 
 document.getElementById('chk-cam-follow').addEventListener('change', e => state.followPlayer = e.target.checked);
 document.getElementById('btn-respawn').addEventListener('click', () => { state.player.x = state.spawn.x; state.player.y = state.spawn.y; state.player.targetX = null; });
-document.getElementById('player-speed').addEventListener('input', e => state.player.speed = Math.max(20, Number(e.target.value) || 140));
+document.getElementById('player-speed').addEventListener('input', e => {
+  const v = Math.max(20, Number(e.target.value) || 240);
+  if (state.player.moveMode === 'run') state.player.runSpeed = v;
+  else state.player.walkSpeed = v;
+  state.player.speed = v;
+  syncPlayerSpeedUI();
+});
 document.getElementById('player-scale').addEventListener('input', e => state.player.scale = Math.max(0.1, Number(e.target.value) || 1.0));
 document.getElementById('input-player-sprite').addEventListener('change', e => {
   const file = e.target.files[0];
@@ -760,6 +863,11 @@ document.getElementById('btn-export-json').addEventListener('click', () => {
   const data = {
     version: '3.0', engine: 'IsoCraft', exportedAt: new Date().toISOString(),
     grid: state.grid, gameCam: state.gameCam, spawn: state.spawn,
+    playerSpeeds: {
+      walkSpeed: state.player.walkSpeed,
+      runSpeed: state.player.runSpeed,
+      moveMode: state.player.moveMode
+    },
     animations: serializeAnimations(),
     vertexOffsets: Array.from(state.vertexOffsets.entries()).map(([k, v]) => ({ key: k, dx: v.dx, dy: v.dy })),
     images: state.images.map(i => ({ id: i.id, name: i.name, x: i.x, y: i.y, scale: i.scale, opacity: i.opacity, visible: i.visible, src: i.src })),
@@ -785,7 +893,13 @@ document.getElementById('input-import-json').addEventListener('change', e => {
       if (d.grid) Object.assign(state.grid, d.grid);
       if (d.gameCam) Object.assign(state.gameCam, d.gameCam);
       if (d.spawn) { state.spawn = { ...d.spawn }; syncSpawnUI(); }
-      if (d.animations) deserializeAnimations(d.animations);
+      if (d.playerSpeeds) {
+        state.player.walkSpeed = d.playerSpeeds.walkSpeed ?? state.player.walkSpeed;
+        state.player.runSpeed = d.playerSpeeds.runSpeed ?? state.player.runSpeed;
+        state.player.moveMode = d.playerSpeeds.moveMode ?? state.player.moveMode;
+        state.player.speed = state.player.moveMode === 'run' ? state.player.runSpeed : state.player.walkSpeed;
+        syncPlayerSpeedUI();
+      }
       state.vertexOffsets.clear(); state.selectedVertices.clear();
       if (Array.isArray(d.vertexOffsets)) d.vertexOffsets.forEach(o => state.vertexOffsets.set(o.key, { dx: o.dx, dy: o.dy }));
       syncGridUI();
@@ -810,7 +924,11 @@ document.getElementById('input-import-json').addEventListener('change', e => {
         });
         state.selectedImageId = state.images[0]?.id || null;
       }
-      renderLayerList(); renderYSortList(); updateStats(); pushHistory();
+      renderLayerList();
+      renderYSortList();
+      updateStats();
+      if (d.animations) deserializeAnimations(d.animations);
+      pushHistory();
       showToast('Imported JSON!');
     } catch (err) { showToast('Failed to parse JSON'); console.error(err); }
   };
@@ -821,6 +939,7 @@ document.getElementById('input-import-json').addEventListener('change', e => {
 // Init
 window.addEventListener('load', () => {
   resizeCanvas();
+  injectSpeedAndCacheUI();
   syncGridUI();
   syncSpawnUI();
   wireAnimationUI();
