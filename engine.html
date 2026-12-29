@@ -1,0 +1,2297 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>IsoCraft — 2D Isometric Map Editor & Sandbox</title>
+  <!-- Inline SVG favicon to prevent /favicon.ico 404 errors -->
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%236366f1'/%3E%3Cpolygon points='16,5 28,16 16,27 4,16' fill='none' stroke='%23ffffff' stroke-width='2.5'/%3E%3Ccircle cx='16' cy='16' r='3' fill='%23c7d2fe'/%3E%3C/svg%3E" />
+  <style>
+    :root {
+      --bg-dark: #12141a;
+      --bg-panel: #1a1d26;
+      --bg-panel-alt: #232734;
+      --border: #2e3445;
+      --accent: #6366f1;
+      --accent-soft: rgba(99, 102, 241, 0.22);
+      --green: #10b981;
+      --red: #ef4444;
+      --amber: #f59e0b;
+      --purple: #a855f7;
+      --cyan: #38bdf8;
+      --text: #e2e8f0;
+      --text-muted: #94a3b8;
+    }
+    *, *::before, *::after { box-sizing: border-box; user-select: none; }
+    html, body {
+      margin: 0; padding: 0; width: 100%; height: 100%;
+      overflow: hidden; background: var(--bg-dark); color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+      font-size: 12px;
+    }
+    .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; }
+    .app { display: flex; flex-direction: column; width: 100vw; height: 100vh; }
+
+    /* Toolbar */
+    header {
+      display: flex; align-items: center; justify-content: space-between;
+      gap: 8px; padding: 6px 10px;
+      background: var(--bg-panel); border-bottom: 1px solid var(--border);
+      overflow-x: auto; flex-shrink: 0; z-index: 20;
+    }
+    .row { display: flex; align-items: center; gap: 4px; flex-shrink: 0; }
+    .sep { width: 1px; height: 22px; background: var(--border); margin: 0 4px; flex-shrink: 0; }
+    .brand { display: flex; align-items: center; gap: 8px; padding-right: 8px; border-right: 1px solid var(--border); }
+    .brand-logo {
+      width: 24px; height: 24px; border-radius: 6px;
+      background: var(--accent); color: #fff; font-weight: 800;
+      display: flex; align-items: center; justify-content: center;
+    }
+    .btn {
+      display: inline-flex; align-items: center; gap: 5px;
+      padding: 5px 8px; border-radius: 6px; font-size: 11px; font-weight: 500;
+      color: var(--text-muted); background: transparent; border: 1px solid transparent;
+      cursor: pointer; white-space: nowrap; transition: background .12s, color .12s, border-color .12s;
+    }
+    .btn:hover:not(:disabled) { background: var(--bg-panel-alt); color: var(--text); }
+    .btn:disabled { opacity: 0.4; cursor: not-allowed; }
+    .btn.active { background: var(--accent-soft); color: #c7d2fe; border-color: rgba(99,102,241,.6); }
+    .btn.play-active { background: rgba(16,185,129,.22); color: #6ee7b7; border-color: rgba(16,185,129,.6); }
+    .btn-solid {
+      background: var(--bg-panel-alt); border: 1px solid var(--border); color: var(--text);
+    }
+    .btn-solid:hover:not(:disabled) { background: #2d3344; }
+    .btn-primary { background: var(--accent); color: #fff; border-color: var(--accent); }
+    .btn-primary:hover:not(:disabled) { background: #4f46e5; color: #fff; }
+    .btn-danger:hover:not(:disabled) { background: rgba(239,68,68,.2); color: #fca5a5; border-color: rgba(239,68,68,.5); }
+
+    /* Workspace */
+    .workspace { display: flex; flex: 1; min-height: 0; position: relative; overflow: hidden; }
+    main { flex: 1; position: relative; background: #0d0f14; overflow: hidden; }
+    canvas {
+      display: block; width: 100%; height: 100%;
+      image-rendering: pixelated; image-rendering: crisp-edges;
+    }
+
+    /* Sidebar */
+    aside {
+      width: 325px; background: var(--bg-panel); border-left: 1px solid var(--border);
+      display: flex; flex-direction: column; flex-shrink: 0; overflow-y: auto; z-index: 10;
+    }
+    aside.hidden { display: none; }
+    .section { border-bottom: 1px solid var(--border); padding: 10px 12px; display: flex; flex-direction: column; gap: 8px; }
+    .section-title {
+      display: flex; align-items: center; justify-content: space-between;
+      font-size: 10px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase;
+      color: var(--text-muted);
+    }
+    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+    .grid-3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 6px; }
+    .grid-4 { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; }
+    label.field { display: flex; flex-direction: column; gap: 2px; font-size: 10px; color: var(--text-muted); }
+    input[type="number"], input[type="text"], select {
+      background: var(--bg-dark); border: 1px solid var(--border); color: var(--text);
+      border-radius: 4px; padding: 3px 6px; font-size: 11px; outline: none; width: 100%;
+    }
+    input[type="number"]:focus, select:focus { border-color: var(--accent); }
+    input[type="range"] { width: 100%; accent-color: var(--accent); cursor: pointer; margin: 2px 0; }
+    .chk { display: inline-flex; align-items: center; gap: 5px; font-size: 11px; color: var(--text); cursor: pointer; }
+    .chk input { accent-color: var(--accent); cursor: pointer; }
+    .info-box {
+      background: rgba(56,189,248,0.08); border: 1px solid rgba(56,189,248,0.3);
+      border-radius: 6px; padding: 7px 8px; font-size: 10.5px; line-height: 1.45; color: #bae6fd;
+    }
+    .layer-item {
+      display: flex; align-items: center; gap: 6px; padding: 5px 7px;
+      border-radius: 5px; border: 1px solid var(--border); background: var(--bg-panel-alt);
+      cursor: pointer; font-size: 11px;
+    }
+    .layer-item.sel { background: var(--accent-soft); border-color: rgba(99,102,241,.65); color: #e0e7ff; }
+    .layer-name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .list-box { display: flex; flex-direction: column; gap: 4px; max-height: 135px; overflow-y: auto; }
+    .empty-msg {
+      padding: 8px; text-align: center; font-size: 10.5px; color: #64748b;
+      border: 1px dashed var(--border); border-radius: 5px;
+    }
+
+    /* Animation Frame Strip */
+    .anim-strip {
+      display: flex; gap: 4px; overflow-x: auto; padding: 4px 2px;
+      background: var(--bg-dark); border: 1px solid var(--border); border-radius: 5px; min-height: 54px; align-items: center;
+    }
+    .anim-frame-card {
+      position: relative; flex-shrink: 0; width: 44px; height: 44px;
+      background: #1e222d; border: 1px solid var(--border); border-radius: 4px;
+      display: flex; align-items: center; justify-content: center; cursor: pointer;
+    }
+    .anim-frame-card img { max-width: 100%; max-height: 100%; image-rendering: pixelated; }
+    .anim-frame-card .f-idx {
+      position: absolute; bottom: 1px; left: 2px; font-size: 9px; color: #94a3b8;
+      background: rgba(0,0,0,0.65); padding: 0 2px; border-radius: 2px;
+    }
+    .anim-frame-card .f-del {
+      position: absolute; top: -4px; right: -4px; width: 14px; height: 14px;
+      border-radius: 50%; background: var(--red); color: #fff; border: none;
+      font-size: 9px; line-height: 14px; text-align: center; cursor: pointer; padding: 0;
+    }
+
+    /* Floating Overlays */
+    .overlay {
+      position: absolute; background: rgba(26,29,38,.92);
+      border: 1px solid var(--border); border-radius: 8px;
+      padding: 6px 10px; font-size: 11px; color: var(--text);
+      box-shadow: 0 8px 24px rgba(0,0,0,.45);
+    }
+    #tool-hint { top: 10px; left: 10px; pointer-events: none; max-width: 560px; }
+    #action-bar { top: 10px; right: 10px; display: none; align-items: center; gap: 6px; border-color: rgba(245,158,11,.55); }
+    #play-bar {
+      bottom: 14px; left: 50%; transform: translateX(-50%);
+      display: none; align-items: center; gap: 10px; border-color: rgba(16,185,129,.55);
+    }
+    #quick-guide {
+      bottom: 14px; left: 10px; max-width: 330px; padding: 0; overflow: hidden;
+    }
+    #quick-guide summary {
+      padding: 6px 10px; cursor: pointer; font-weight: 600; font-size: 11px; color: #c7d2fe;
+      list-style: none; display: flex; align-items: center; gap: 6px;
+    }
+    #quick-guide .guide-body {
+      padding: 6px 10px 8px; border-top: 1px solid var(--border);
+      font-size: 10.5px; line-height: 1.5; color: var(--text-muted);
+    }
+    #toast {
+      position: fixed; bottom: 38px; left: 50%; transform: translateX(-50%) translateY(16px);
+      background: #1e293b; border: 1px solid #475569; color: #f8fafc;
+      padding: 6px 14px; border-radius: 7px; font-size: 11px; font-weight: 500;
+      opacity: 0; pointer-events: none; transition: all .18s ease; z-index: 100;
+    }
+    #toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+
+    /* Footer */
+    footer {
+      height: 26px; background: var(--bg-panel); border-top: 1px solid var(--border);
+      padding: 0 10px; display: flex; align-items: center; justify-content: space-between;
+      font-size: 10.5px; color: var(--text-muted); flex-shrink: 0;
+    }
+    .badge {
+      padding: 1px 6px; border-radius: 4px; font-size: 10px; font-weight: 600;
+      background: var(--bg-panel-alt); color: var(--text-muted);
+    }
+    .badge-behind { background: rgba(239,68,68,.22); color: #fca5a5; border: 1px solid rgba(239,68,68,.5); }
+    .badge-front { background: rgba(16,185,129,.22); color: #6ee7b7; border: 1px solid rgba(16,185,129,.5); }
+    input[type="file"].hidden { display: none; }
+    .scroll-thin::-webkit-scrollbar { width: 6px; height: 6px; }
+    .scroll-thin::-webkit-scrollbar-thumb { background: #374151; border-radius: 3px; }
+  </style>
+</head>
+<body>
+<div class="app">
+
+  <!-- TOP TOOLBAR -->
+  <header class="scroll-thin">
+    <div class="brand">
+      <div class="brand-logo">I</div>
+      <div>
+        <div style="font-weight:700;font-size:12px;color:#fff;line-height:1.1">IsoCraft</div>
+        <div style="font-size:9.5px;color:#94a3b8;line-height:1.1">2D Map Sandbox</div>
+      </div>
+    </div>
+
+    <div class="row" id="toolbar-tools">
+      <button class="btn active" data-tool="pan" title="Pan Canvas (Space+Drag or Middle-Click)">✋ Pan</button>
+      <button class="btn" data-tool="cam_preview" title="Show & drag the in-game camera viewport frame">🎥 Camera</button>
+      <button class="btn" data-tool="move_image" title="Drag/Align active image (Arrow keys nudge 1px)">🖼️ Align</button>
+      <button class="btn" data-tool="grid_3pt" title="Click 3 corners of a floor tile to calibrate custom grid">📐 3-Pt Grid</button>
+      <button class="btn" data-tool="grid_line" title="Dot-to-dot: click 2 dots for Column (X), 2 dots for Row (Y)">📏 Line Grid</button>
+      <button class="btn" data-tool="grid_vertices" title="Drag vertices (Shift+Click/Drag to multi-select)">🔹 Vertices</button>
+      <div class="sep"></div>
+      <button class="btn" data-tool="tile_walk" title="Paint Walkable Tiles (Shortcut: W)">🟩 Walk (W)</button>
+      <button class="btn" data-tool="tile_block" title="Paint Blocked Tiles (Shortcut: S)">🟥 Block (S)</button>
+      <button class="btn" data-tool="tile_erase" title="Erase Tile Marking (Shortcut: E)">🧽 Erase (E)</button>
+      <div class="sep"></div>
+      <button class="btn" data-tool="wall_line" title="Draw polyline wall collision">🧱 Line Wall</button>
+      <button class="btn" data-tool="wall_poly" title="Draw closed obstacle/table polygon">⬟ Obstacle</button>
+      <button class="btn" data-tool="wall_erase" title="Click/drag near a wall or obstacle to delete it">🧨 Erase Wall</button>
+      <button class="btn" data-tool="set_spawn" title="Click anywhere to set the Player Spawn/Respawn point">📍 Spawn</button>
+      <div class="sep"></div>
+      <button class="btn" data-tool="mask_behind" title="Hard pixel-perfect foreground mask brush">🟣 Mask</button>
+      <button class="btn" data-tool="mask_erase" title="Erase mask pixels">🧹 Erase Mask</button>
+      <button class="btn" data-tool="ysort" title="Click 2 points at object base, then drag box over object">📏 Y-Sort</button>
+      <div class="sep"></div>
+      <button class="btn" data-tool="play" title="Walk around & test collisions/Y-sort (Shortcut: T)">🎮 Test (T)</button>
+    </div>
+
+    <div class="row">
+      <button class="btn btn-solid" id="btn-undo" title="Undo (Ctrl+Z)" disabled>↶ Undo</button>
+      <button class="btn btn-solid" id="btn-redo" title="Redo (Ctrl+Y / Ctrl+Shift+Z)" disabled>↷ Redo</button>
+      <span class="badge mono" id="history-count">0/0</span>
+      <div class="sep"></div>
+      <div class="row mono" style="background:var(--bg-dark);border:1px solid var(--border);border-radius:6px;padding:1px 2px;">
+        <button class="btn" id="btn-zoom-out" style="padding:2px 6px">-</button>
+        <span id="zoom-label" style="min-width:40px;text-align:center;font-size:10.5px;">100%</span>
+        <button class="btn" id="btn-zoom-in" style="padding:2px 6px">+</button>
+        <button class="btn" id="btn-zoom-reset" style="padding:2px 6px" title="Reset Camera">⟲</button>
+      </div>
+      <div class="sep"></div>
+      <button class="btn btn-primary" id="btn-export-json">Export JSON</button>
+      <label class="btn btn-solid">Import JSON<input type="file" id="input-import-json" accept=".json" class="hidden" /></label>
+      <button class="btn btn-solid" id="btn-toggle-sidebar" title="Toggle Inspector">◧</button>
+    </div>
+  </header>
+
+  <!-- WORKSPACE -->
+  <div class="workspace">
+    <main id="viewport">
+      <canvas id="editor-canvas"></canvas>
+
+      <div id="tool-hint" class="overlay">Drag to pan • Scroll to zoom • Shortcuts: W=Walk, S=Block, E=Erase, T=Test</div>
+
+      <div id="action-bar" class="overlay">
+        <span id="action-bar-text" style="color:#fcd34d;font-weight:600">Drawing...</span>
+        <button class="btn btn-primary" id="btn-action-finish" style="padding:3px 8px">Finish (Enter)</button>
+        <button class="btn btn-solid" id="btn-action-cancel" style="padding:3px 8px">Cancel (Esc)</button>
+      </div>
+
+      <div id="play-bar" class="overlay">
+        <span style="color:#6ee7b7;font-weight:700">● Playtest</span>
+        <span style="color:var(--text-muted)">WASD / Arrows or Click-to-Move</span>
+        <label class="chk"><input type="checkbox" id="chk-cam-follow" checked />Follow</label>
+        <button class="btn btn-solid" id="btn-respawn" style="padding:3px 8px">Respawn</button>
+        <button class="btn btn-solid" id="btn-exit-play" style="padding:3px 8px">Exit (T)</button>
+      </div>
+
+      <details id="quick-guide" class="overlay">
+        <summary>❓ Quick Guide & Shortcuts</summary>
+        <div class="guide-body">
+          • <b>Shortcuts (Edit Mode):</b> <b>W</b>=Walk, <b>S</b>=Block, <b>E</b>=Erase Tile, <b>T</b>=Toggle Test/Play.<br/>
+          • <b>Spawn:</b> Pick 📍 Spawn and click a safe floor tile so you don't spawn inside a wall.<br/>
+          • <b>Erase Wall:</b> Pick 🧨 Erase Wall and click/drag near any orange wall or red obstacle.<br/>
+          • <b>Camera Preview:</b> Pick 🎥 Camera to see the exact in-game screen box & drag it around.<br/>
+          • <b>Animations:</b> Upload multiple PNG frames (or a sprite sheet) for <i>idle</i>, <i>walk</i>, etc. and edit FPS/order in the sidebar.<br/>
+          • <b>Pan / Zoom:</b> Middle-drag or Space+Drag; Mouse wheel zooms on cursor.
+        </div>
+      </details>
+    </main>
+
+    <!-- INSPECTOR SIDEBAR -->
+    <aside id="sidebar" class="scroll-thin">
+
+      <!-- 1. LAYERS -->
+      <div class="section">
+        <div class="section-title">
+          <span>Map Images & Layers</span>
+          <label class="btn btn-primary" style="padding:3px 7px;font-size:10px">+ Add Image
+            <input type="file" id="input-add-image" accept="image/png,image/jpeg,image/webp,image/*" multiple class="hidden" />
+          </label>
+        </div>
+        <div id="layer-list" class="list-box scroll-thin">
+          <div class="empty-msg">No images loaded. Add PNG/JPG/WebP layers to stitch rooms together.</div>
+        </div>
+        <div id="selected-img-props" style="display:none;border-top:1px solid var(--border);padding-top:8px;flex-direction:column;gap:6px;">
+          <div class="section-title" style="color:#a5b4fc">
+            <span>Active Layer Transform</span>
+            <label class="chk" style="font-size:10px;text-transform:none"><input type="checkbox" id="chk-snap-grid" />Snap</label>
+          </div>
+          <div class="grid-3">
+            <label class="field">X <input type="number" id="img-x" step="1" /></label>
+            <label class="field">Y <input type="number" id="img-y" step="1" /></label>
+            <label class="field">Scale <input type="number" id="img-scale" step="0.05" min="0.05" max="10" /></label>
+          </div>
+          <label class="field">Scale Slider: <span id="img-scale-val" class="mono">1.00x</span>
+            <input type="range" id="img-scale-slider" min="0.1" max="5" step="0.05" value="1" />
+          </label>
+          <label class="field">Opacity: <span id="img-op-val" class="mono">100%</span>
+            <input type="range" id="img-opacity" min="0.05" max="1" step="0.05" value="1" />
+          </label>
+        </div>
+      </div>
+
+      <!-- 2. CAMERA PREVIEW -->
+      <div class="section">
+        <div class="section-title">
+          <span>Game Camera Frame</span>
+          <label class="chk" style="text-transform:none"><input type="checkbox" id="chk-cam-frame-show" />Show Box</label>
+        </div>
+        <div class="grid-3">
+          <label class="field">Width <input type="number" id="cam-frame-w" value="480" min="120" max="1920" step="10" /></label>
+          <label class="field">Height <input type="number" id="cam-frame-h" value="270" min="80" max="1080" step="10" /></label>
+          <label class="field">Zoom <input type="number" id="cam-frame-zoom" value="1.0" min="0.2" max="4" step="0.1" /></label>
+        </div>
+        <div class="grid-2">
+          <button class="btn btn-solid" id="btn-cam-pan-tool" style="justify-content:center">🎥 Drag Camera</button>
+          <button class="btn btn-solid" id="btn-cam-snap-spawn" style="justify-content:center">Center on Spawn</button>
+        </div>
+      </div>
+
+      <!-- 3. GRID CALIBRATION -->
+      <div class="section">
+        <div class="section-title">
+          <span>Grid Calibration</span>
+          <label class="chk" style="text-transform:none"><input type="checkbox" id="chk-grid-visible" checked />Show</label>
+        </div>
+        <div class="grid-2">
+          <button class="btn btn-solid" id="btn-mode-3pt" style="justify-content:center">Mode A: 3-Pt Grid</button>
+          <button class="btn btn-solid" id="btn-mode-fit" style="justify-content:center">Mode B: Fit Image</button>
+        </div>
+        <div class="grid-2">
+          <button class="btn btn-solid" id="btn-mode-line" style="justify-content:center">Mode C: Line Grid</button>
+          <button class="btn btn-solid" id="btn-mode-verts" style="justify-content:center">Mode D: Vertices</button>
+        </div>
+        <div class="grid-2">
+          <label class="field">Cols (X) <input type="number" id="grid-cols" value="12" min="1" max="60" /></label>
+          <label class="field">Rows (Y) <input type="number" id="grid-rows" value="12" min="1" max="60" /></label>
+        </div>
+        <div class="row" style="justify-content:space-between">
+          <label class="chk" style="font-size:10px"><input type="checkbox" id="chk-vert-snap" />Snap Verts</label>
+          <button class="btn btn-solid btn-danger" id="btn-reset-verts" style="padding:2px 6px;font-size:10px">Reset Verts</button>
+        </div>
+        <div class="grid-2">
+          <button class="btn btn-solid" id="btn-export-grid" style="justify-content:center;font-size:10px">Export Grid Preset</button>
+          <label class="btn btn-solid" style="justify-content:center;font-size:10px">Import Grid Only
+            <input type="file" id="input-import-grid" accept=".json" class="hidden" />
+          </label>
+        </div>
+        <div class="grid-4">
+          <label class="field">Tile W <input type="number" id="grid-w" value="64" min="8" max="512" /></label>
+          <label class="field">Tile H <input type="number" id="grid-h" value="32" min="8" max="512" /></label>
+          <label class="field">Off X <input type="number" id="grid-ox" value="0" /></label>
+          <label class="field">Off Y <input type="number" id="grid-oy" value="0" /></label>
+        </div>
+        <div id="grid-basis-info" class="mono" style="font-size:10px;color:#94a3b8;">Mode: Standard 2:1 (64×32)</div>
+        <label class="field">Grid Opacity: <span id="grid-op-val" class="mono">35%</span>
+          <input type="range" id="grid-opacity" min="0.05" max="1" step="0.05" value="0.35" />
+        </label>
+      </div>
+
+      <!-- 4. BRUSH & MASK -->
+      <div class="section">
+        <div class="section-title"><span>Pixel Brush & Mask</span></div>
+        <label class="field">Brush Size: <span id="brush-size-val" class="mono">1 px (hard square)</span>
+          <input type="range" id="brush-size" min="1" max="64" step="1" value="1" />
+        </label>
+        <label class="field">Feather / Softness: <span id="brush-feather-val" class="mono">0 px (crisp)</span>
+          <input type="range" id="brush-feather" min="0" max="20" step="1" value="0" />
+        </label>
+        <div class="row" style="flex-wrap:wrap;gap:8px">
+          <label class="chk"><input type="checkbox" id="chk-show-tiles" checked />Tiles</label>
+          <label class="chk"><input type="checkbox" id="chk-show-walls" checked />Walls</label>
+          <label class="chk"><input type="checkbox" id="chk-show-mask" checked />Mask</label>
+          <label class="chk"><input type="checkbox" id="chk-show-ysort" checked />Y-Sort</label>
+        </div>
+        <div class="grid-3">
+          <button class="btn btn-solid btn-danger" id="btn-clear-tiles" style="justify-content:center;font-size:10px">Clear Tiles</button>
+          <button class="btn btn-solid btn-danger" id="btn-clear-walls" style="justify-content:center;font-size:10px">Clear Walls</button>
+          <button class="btn btn-solid btn-danger" id="btn-clear-mask" style="justify-content:center;font-size:10px">Clear Mask</button>
+        </div>
+      </div>
+
+      <!-- 5. Y-SORT ZONES -->
+      <div class="section">
+        <div class="section-title">
+          <span>Y-Sort Zones (Depth Sort)</span>
+          <button class="btn btn-solid" id="btn-start-ysort" style="padding:2px 6px;font-size:10px">+ New Zone</button>
+        </div>
+        <div class="info-box">
+          Click 2 points along the base/feet of an object on the floor, then drag a box over the object. When the player is <b>ABOVE</b> the baseline, they render <b>BEHIND</b>. When <b>BELOW</b>, they render <b>IN FRONT</b>.
+        </div>
+        <div id="ysort-list" class="list-box scroll-thin">
+          <div class="empty-msg">No Y-Sort zones yet.</div>
+        </div>
+      </div>
+
+      <!-- 6. PLAYER SANDBOX & ANIMATIONS -->
+      <div class="section" style="border-bottom:none">
+        <div class="section-title">
+          <span>Player & Animations</span>
+          <label class="btn btn-solid" style="padding:2px 6px;font-size:10px">Static Sprite
+            <input type="file" id="input-player-sprite" accept="image/*" class="hidden" />
+          </label>
+        </div>
+        <div class="grid-3">
+          <label class="field">Speed <input type="number" id="player-speed" value="140" min="20" max="600" /></label>
+          <label class="field">Scale <input type="number" id="player-scale" value="1.0" step="0.1" min="0.1" max="6" /></label>
+          <label class="field">Spawn <input type="text" id="spawn-coords" value="0, 0" readonly style="color:#6ee7b7" /></label>
+        </div>
+        <div class="grid-2">
+          <button class="btn btn-solid" id="btn-pick-spawn" style="justify-content:center">📍 Pick Spawn Point</button>
+          <button class="btn btn-solid" id="btn-respawn-side" style="justify-content:center">Respawn Player</button>
+        </div>
+
+        <!-- Animation State Editor -->
+        <div style="border-top:1px solid var(--border);padding-top:8px;display:flex;flex-direction:column;gap:6px;">
+          <div class="section-title" style="color:#c4b5fd">
+            <span>Animation States</span>
+            <label class="btn btn-primary" style="padding:2px 6px;font-size:10px">+ Load Frames
+              <input type="file" id="input-anim-frames" accept="image/*" multiple class="hidden" />
+            </label>
+          </div>
+          <div class="grid-2">
+            <label class="field">State Name
+              <select id="anim-state-select">
+                <option value="idle">idle</option>
+                <option value="walk">walk</option>
+                <option value="action">action</option>
+              </select>
+            </label>
+            <label class="field">FPS
+              <input type="number" id="anim-fps" value="6" min="1" max="30" step="1" />
+            </label>
+          </div>
+          <div id="anim-frame-strip" class="anim-strip scroll-thin">
+            <span style="font-size:10px;color:#64748b;padding:0 6px;">No frames loaded for this state.</span>
+          </div>
+          <div class="row" style="justify-content:space-between">
+            <span id="anim-preview-label" class="mono" style="font-size:10px;color:#94a3b8;">Frames: 0</span>
+            <button class="btn btn-solid btn-danger" id="btn-clear-anim" style="padding:2px 6px;font-size:10px">Clear State</button>
+          </div>
+        </div>
+
+        <div id="stat-ysort-live" class="mono" style="font-size:10px;color:#94a3b8;">Press T or click Test to inspect live Y-Sort state.</div>
+      </div>
+
+    </aside>
+  </div>
+
+  <!-- STATUS BAR -->
+  <footer class="mono">
+    <div class="row" style="gap:14px">
+      <span>World: <b id="stat-world" style="color:#e2e8f0">0, 0</b></span>
+      <span>Tile: <b id="stat-tile" style="color:#e2e8f0">0, 0</b></span>
+      <span>Tool: <b id="stat-tool" style="color:#a5b4fc">pan</b></span>
+    </div>
+    <div class="row" style="gap:10px">
+      <span>Tiles: <b id="stat-tiles">0</b></span>
+      <span>Walls: <b id="stat-walls">0</b></span>
+      <span>Obstacles: <b id="stat-polys">0</b></span>
+      <span>Y-Zones: <b id="stat-ysort">0</b></span>
+    </div>
+  </footer>
+</div>
+
+<div id="toast">Ready</div>
+
+<script>
+(() => {
+  // ============================================================
+  // 1. CANVAS & OFFSCREEN BUFFERS
+  // ============================================================
+  const canvas = document.getElementById('editor-canvas');
+  const ctx = canvas.getContext('2d');
+  const viewport = document.getElementById('viewport');
+
+  const MASK_SIZE = 2048;
+  const MASK_HALF = MASK_SIZE / 2;
+  const maskCanvas = document.createElement('canvas');
+  maskCanvas.width = MASK_SIZE;
+  maskCanvas.height = MASK_SIZE;
+  const maskCtx = maskCanvas.getContext('2d');
+  maskCtx.imageSmoothingEnabled = false;
+
+  const compCanvas = document.createElement('canvas');
+  const compCtx = compCanvas.getContext('2d');
+
+  // ============================================================
+  // 2. APPLICATION STATE
+  // ============================================================
+  const state = {
+    tool: 'pan',
+    camera: { x: 0, y: 0, zoom: 1.0 },
+    gameCam: { show: false, x: 0, y: 0, w: 480, h: 270, zoom: 1.0 },
+    grid: {
+      visible: true,
+      mode: 'standard',
+      ox: 0, oy: 0,
+      ux: 32, uy: 16,
+      vx: -32, vy: 16,
+      w: 64, h: 32,
+      cols: 12,
+      rows: 12,
+      opacity: 0.35
+    },
+    vertexOffsets: new Map(),
+    show: { tiles: true, walls: true, mask: true, ysort: true },
+    brushSize: 1,
+    brushFeather: 0,
+    snapToGrid: false,
+    snapVertices: false,
+    followPlayer: true,
+
+    images: [],
+    selectedImageId: null,
+    tiles: new Map(),
+    walls: [],
+    obstacles: [],
+    ysortZones: [],
+    spawn: { x: 0, y: 0 },
+
+    // Animation states: name -> { fps, frames: [{ src, img }] }
+    animations: {
+      idle: { fps: 4, frames: [] },
+      walk: { fps: 8, frames: [] },
+      action: { fps: 8, frames: [] }
+    },
+    selectedAnimState: 'idle',
+
+    gridPts: [],
+    lineGridPts: [],
+    selectedVertices: new Set(),
+    dragVertexOrigins: new Map(),
+    marquee: null,
+    vertexDirty: false,
+    activePoly: null,
+    ysortDraft: { step: 0, x1: 0, y1: 0, x2: 0, y2: 0, bx: 0, by: 0 },
+
+    player: {
+      x: 0, y: 0, targetX: null, targetY: null,
+      speed: 140, scale: 1.0, radius: 5,
+      sprite: null, spriteSrc: null, facing: 1, bob: 0,
+      animState: 'idle', animTime: 0
+    },
+
+    pointer: { sx: 0, sy: 0, wx: 0, wy: 0, down: false, button: 0 },
+    spaceDown: false,
+    keys: new Set(),
+    drag: { sx: 0, sy: 0, wx: 0, wy: 0, camX: 0, camY: 0, imgX: 0, imgY: 0, gcX: 0, gcY: 0 },
+    strokeDirty: false,
+    imgDragDirty: false
+  };
+
+  // ============================================================
+  // 3. UNDO / REDO HISTORY ENGINE + AUTOSAVE
+  // ============================================================
+  const MAX_HISTORY = 40;
+  const AUTOSAVE_KEY = 'isocraft_autosave_v1';
+  let history = [];
+  let historyIndex = -1;
+  let autosaveTimer = null;
+
+  function scheduleAutosave() {
+    clearTimeout(autosaveTimer);
+    autosaveTimer = setTimeout(() => {
+      try {
+        localStorage.setItem(AUTOSAVE_KEY, JSON.stringify(captureSnapshot()));
+      } catch (e) {}
+    }, 500);
+  }
+
+  function serializeAnimations() {
+    const out = {};
+    for (const [k, v] of Object.entries(state.animations)) {
+      out[k] = { fps: v.fps, frames: v.frames.map(f => f.src) };
+    }
+    return out;
+  }
+
+  function deserializeAnimations(obj) {
+    if (!obj) return;
+    for (const [k, v] of Object.entries(obj)) {
+      if (!state.animations[k]) state.animations[k] = { fps: 6, frames: [] };
+      state.animations[k].fps = v.fps || 6;
+      state.animations[k].frames = (v.frames || []).map(src => {
+        const img = new Image();
+        img.src = src;
+        return { src, img };
+      });
+    }
+    renderAnimStrip();
+  }
+
+  function captureSnapshot() {
+    return {
+      grid: { ...state.grid },
+      gameCam: { ...state.gameCam },
+      spawn: { ...state.spawn },
+      vertexOffsets: Array.from(state.vertexOffsets.entries()).map(([k, v]) => [k, { ...v }]),
+      lineGridPts: JSON.parse(JSON.stringify(state.lineGridPts)),
+      images: state.images.map(i => ({
+        id: i.id, name: i.name, x: i.x, y: i.y, scale: i.scale,
+        opacity: i.opacity, visible: i.visible, src: i.src
+      })),
+      selectedImageId: state.selectedImageId,
+      tiles: Array.from(state.tiles.entries()),
+      walls: JSON.parse(JSON.stringify(state.walls)),
+      obstacles: JSON.parse(JSON.stringify(state.obstacles)),
+      ysortZones: JSON.parse(JSON.stringify(state.ysortZones)),
+      maskData: maskCanvas.toDataURL('image/png')
+    };
+  }
+
+  function pushHistory() {
+    const snap = captureSnapshot();
+    history = history.slice(0, historyIndex + 1);
+    history.push(snap);
+    if (history.length > MAX_HISTORY) history.shift();
+    else historyIndex++;
+    updateHistoryUI();
+    scheduleAutosave();
+  }
+
+  function restoreSnapshot(snap) {
+    Object.assign(state.grid, snap.grid);
+    if (snap.gameCam) Object.assign(state.gameCam, snap.gameCam);
+    if (snap.spawn) { state.spawn = { ...snap.spawn }; syncSpawnUI(); }
+    state.vertexOffsets = new Map((snap.vertexOffsets || []).map(([k, v]) => [k, { ...v }]));
+    state.lineGridPts = JSON.parse(JSON.stringify(snap.lineGridPts || []));
+    syncGridUI();
+
+    state.tiles = new Map(snap.tiles);
+    state.walls = JSON.parse(JSON.stringify(snap.walls));
+    state.obstacles = JSON.parse(JSON.stringify(snap.obstacles));
+    state.ysortZones = JSON.parse(JSON.stringify(snap.ysortZones));
+    state.selectedImageId = snap.selectedImageId;
+
+    const oldById = new Map(state.images.map(i => [i.id, i]));
+    state.images = [];
+    for (const meta of (snap.images || [])) {
+      const existing = oldById.get(meta.id);
+      if (existing && existing.src === meta.src) {
+        state.images.push({ ...meta, img: existing.img });
+      } else if (meta.src) {
+        const img = new Image();
+        const entry = { ...meta, img };
+        img.onload = () => renderLayerList();
+        img.src = meta.src;
+        state.images.push(entry);
+      }
+    }
+
+    maskCtx.clearRect(0, 0, MASK_SIZE, MASK_SIZE);
+    if (snap.maskData) {
+      const mImg = new Image();
+      mImg.onload = () => maskCtx.drawImage(mImg, 0, 0);
+      mImg.src = snap.maskData;
+    }
+
+    renderLayerList();
+    renderYSortList();
+    updateStats();
+    updateHistoryUI();
+  }
+
+  function undo() {
+    if (historyIndex <= 0) return;
+    historyIndex--;
+    restoreSnapshot(history[historyIndex]);
+    showToast('Undo');
+  }
+
+  function redo() {
+    if (historyIndex >= history.length - 1) return;
+    historyIndex++;
+    restoreSnapshot(history[historyIndex]);
+    showToast('Redo');
+  }
+
+  function updateHistoryUI() {
+    document.getElementById('btn-undo').disabled = historyIndex <= 0;
+    document.getElementById('btn-redo').disabled = historyIndex >= history.length - 1;
+    document.getElementById('history-count').textContent = `${historyIndex + 1}/${history.length}`;
+  }
+
+  // ============================================================
+  // 4. MATH, GRID BASIS & COLLISION GEOMETRY
+  // ============================================================
+  function showToast(msg) {
+    const el = document.getElementById('toast');
+    el.textContent = msg;
+    el.classList.add('show');
+    clearTimeout(showToast._t);
+    showToast._t = setTimeout(() => el.classList.remove('show'), 2000);
+  }
+
+  function screenToWorld(sx, sy) {
+    return {
+      x: (sx - canvas.width / 2) / state.camera.zoom + state.camera.x,
+      y: (sy - canvas.height / 2) / state.camera.zoom + state.camera.y
+    };
+  }
+
+  function worldToTile(wx, wy) {
+    const halfC = Math.floor(state.grid.cols / 2);
+    const halfR = Math.floor(state.grid.rows / 2);
+    const minTx = -halfC, maxTx = minTx + state.grid.cols;
+    const minTy = -halfR, maxTy = minTy + state.grid.rows;
+
+    for (let tx = minTx; tx < maxTx; tx++) {
+      for (let ty = minTy; ty < maxTy; ty++) {
+        const quad = [
+          tileToWorld(tx, ty),
+          tileToWorld(tx + 1, ty),
+          tileToWorld(tx + 1, ty + 1),
+          tileToWorld(tx, ty + 1)
+        ];
+        if (pointInPolygon(wx, wy, quad)) {
+          return { tx, ty, inBounds: true };
+        }
+      }
+    }
+
+    const dx = wx - state.grid.ox;
+    const dy = wy - state.grid.oy;
+    const { ux, uy, vx, vy } = state.grid;
+    const det = ux * vy - vx * uy;
+    if (Math.abs(det) < 1e-6) return { tx: 0, ty: 0, inBounds: false };
+    const tx = Math.floor((dx * vy - dy * vx) / det);
+    const ty = Math.floor((ux * dy - uy * dx) / det);
+    const inBounds = tx >= minTx && tx < maxTx && ty >= minTy && ty < maxTy;
+    return { tx, ty, inBounds };
+  }
+
+  function tileToWorld(tx, ty) {
+    const baseX = state.grid.ox + tx * state.grid.ux + ty * state.grid.vx;
+    const baseY = state.grid.oy + tx * state.grid.uy + ty * state.grid.vy;
+    const off = state.vertexOffsets.get(`${tx},${ty}`);
+    return off ? { x: baseX + off.dx, y: baseY + off.dy } : { x: baseX, y: baseY };
+  }
+
+  function snapPoint(wx, wy) {
+    if (!state.snapToGrid) return { x: Math.round(wx), y: Math.round(wy) };
+    const { tx, ty } = worldToTile(wx, wy);
+    const c = tileToWorld(tx + 0.5, ty + 0.5);
+    return { x: Math.round(c.x), y: Math.round(c.y) };
+  }
+
+  function getSelectedImage() {
+    return state.images.find(i => i.id === state.selectedImageId) || null;
+  }
+
+  function distToSegment(px, py, x1, y1, x2, y2) {
+    const dx = x2 - x1, dy = y2 - y1;
+    const lenSq = dx * dx + dy * dy;
+    let t = lenSq === 0 ? 0 : ((px - x1) * dx + (py - y1) * dy) / lenSq;
+    t = Math.max(0, Math.min(1, t));
+    return Math.hypot(px - (x1 + t * dx), py - (y1 + t * dy));
+  }
+
+  function pointInPolygon(px, py, poly) {
+    let inside = false;
+    for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+      const xi = poly[i].x, yi = poly[i].y;
+      const xj = poly[j].x, yj = poly[j].y;
+      const intersect = ((yi > py) !== (yj > py)) &&
+        (px < (xj - xi) * (py - yi) / ((yj - yi) || 1e-9) + xi);
+      if (intersect) inside = !inside;
+    }
+    return inside;
+  }
+
+  function eraseWallAt(wx, wy) {
+    const hitDist = 10 / state.camera.zoom;
+    let changed = false;
+
+    for (let i = state.walls.length - 1; i >= 0; i--) {
+      const poly = state.walls[i];
+      for (let j = 0; j < poly.length - 1; j++) {
+        if (distToSegment(wx, wy, poly[j].x, poly[j].y, poly[j + 1].x, poly[j + 1].y) < hitDist) {
+          state.walls.splice(i, 1);
+          changed = true;
+          break;
+        }
+      }
+      if (changed) break;
+    }
+
+    if (!changed) {
+      for (let i = state.obstacles.length - 1; i >= 0; i--) {
+        const poly = state.obstacles[i];
+        if (poly.length >= 3 && pointInPolygon(wx, wy, poly)) {
+          state.obstacles.splice(i, 1);
+          changed = true;
+          break;
+        }
+        for (let j = 0; j < poly.length; j++) {
+          const a = poly[j], b = poly[(j + 1) % poly.length];
+          if (distToSegment(wx, wy, a.x, a.y, b.x, b.y) < hitDist) {
+            state.obstacles.splice(i, 1);
+            changed = true;
+            break;
+          }
+        }
+        if (changed) break;
+      }
+    }
+
+    if (changed) {
+      state.strokeDirty = true;
+      updateStats();
+    }
+  }
+
+  function isColliding(nx, ny) {
+    const r = state.player.radius;
+    const { tx, ty } = worldToTile(nx, ny);
+    if (state.tiles.get(`${tx},${ty}`) === 'block') return true;
+    for (const poly of state.walls) {
+      for (let i = 0; i < poly.length - 1; i++) {
+        if (distToSegment(nx, ny, poly[i].x, poly[i].y, poly[i + 1].x, poly[i + 1].y) < r) return true;
+      }
+    }
+    for (const poly of state.obstacles) {
+      if (poly.length < 3) continue;
+      if (pointInPolygon(nx, ny, poly)) return true;
+      for (let i = 0; i < poly.length; i++) {
+        const a = poly[i], b = poly[(i + 1) % poly.length];
+        if (distToSegment(nx, ny, a.x, a.y, b.x, b.y) < r) return true;
+      }
+    }
+    return false;
+  }
+
+  function isPlayerBehindZone(px, py, z) {
+    const minX = Math.min(z.x1, z.x2), maxX = Math.max(z.x1, z.x2);
+    const dx = z.x2 - z.x1;
+    let lineY;
+    if (Math.abs(dx) < 1e-4) {
+      lineY = Math.max(z.y1, z.y2);
+    } else {
+      const t = Math.max(0, Math.min(1, (px - z.x1) / dx));
+      lineY = z.y1 + t * (z.y2 - z.y1);
+    }
+    const inSpan = px >= Math.min(minX, z.box.x) - 24 && px <= Math.max(maxX, z.box.x + z.box.w) + 24;
+    return inSpan && py < lineY;
+  }
+
+  // ============================================================
+  // 5. PIXEL-PERFECT BRUSH
+  // ============================================================
+  function applyMaskBrush(wx, wy, erase = false) {
+    const size = state.brushSize;
+    const feather = state.brushFeather;
+    const cx = Math.floor(wx + MASK_HALF);
+    const cy = Math.floor(wy + MASK_HALF);
+
+    maskCtx.save();
+    maskCtx.imageSmoothingEnabled = false;
+    maskCtx.globalCompositeOperation = erase ? 'destination-out' : 'source-over';
+
+    if (feather === 0) {
+      const half = Math.floor(size / 2);
+      maskCtx.fillStyle = '#a855f7';
+      maskCtx.fillRect(cx - half, cy - half, size, size);
+    } else {
+      const outer = size / 2 + feather;
+      const inner = Math.max(0, size / 2);
+      const grad = maskCtx.createRadialGradient(cx, cy, inner, cx, cy, outer);
+      grad.addColorStop(0, 'rgba(168,85,247,1)');
+      grad.addColorStop(1, 'rgba(168,85,247,0)');
+      maskCtx.fillStyle = grad;
+      maskCtx.beginPath();
+      maskCtx.arc(cx, cy, outer, 0, Math.PI * 2);
+      maskCtx.fill();
+    }
+    maskCtx.restore();
+  }
+
+  // ============================================================
+  // 6. RENDERING
+  // ============================================================
+  function resizeCanvas() {
+    const rect = viewport.getBoundingClientRect();
+    canvas.width = Math.max(1, Math.floor(rect.width));
+    canvas.height = Math.max(1, Math.floor(rect.height));
+    compCanvas.width = canvas.width;
+    compCanvas.height = canvas.height;
+    ctx.imageSmoothingEnabled = false;
+  }
+  window.addEventListener('resize', resizeCanvas);
+
+  function drawImages(c) {
+    for (const item of state.images) {
+      if (!item.visible || !item.img) continue;
+      c.save();
+      c.globalAlpha = item.opacity;
+      c.imageSmoothingEnabled = false;
+      c.drawImage(
+        item.img,
+        Math.round(item.x),
+        Math.round(item.y),
+        Math.round(item.img.width * item.scale),
+        Math.round(item.img.height * item.scale)
+      );
+      c.restore();
+    }
+  }
+
+  function drawGrid(c) {
+    if (!state.grid.visible) return;
+    const halfC = Math.floor(state.grid.cols / 2);
+    const halfR = Math.floor(state.grid.rows / 2);
+    const useFixedRange = state.grid.mode === 'line2' || state.tool === 'grid_vertices' || state.vertexOffsets.size > 0;
+    let minTx, maxTx, minTy, maxTy;
+
+    if (useFixedRange) {
+      minTx = -halfC; maxTx = minTx + state.grid.cols;
+      minTy = -halfR; maxTy = minTy + state.grid.rows;
+    } else {
+      const tl = screenToWorld(0, 0);
+      const br = screenToWorld(canvas.width, canvas.height);
+      const corners = [
+        worldToTile(tl.x, tl.y), worldToTile(br.x, tl.y),
+        worldToTile(tl.x, br.y), worldToTile(br.x, br.y)
+      ];
+      minTx = Math.max(-80, Math.min(...corners.map(k => k.tx)) - 2);
+      maxTx = Math.min(80, Math.max(...corners.map(k => k.tx)) + 2);
+      minTy = Math.max(-80, Math.min(...corners.map(k => k.ty)) - 2);
+      maxTy = Math.min(80, Math.max(...corners.map(k => k.ty)) + 2);
+    }
+
+    c.save();
+    c.strokeStyle = `rgba(148,163,184,${state.grid.opacity})`;
+    c.lineWidth = 1 / state.camera.zoom;
+    c.beginPath();
+    for (let tx = minTx; tx <= maxTx; tx++) {
+      for (let ty = minTy; ty < maxTy; ty++) {
+        const a = tileToWorld(tx, ty), b = tileToWorld(tx, ty + 1);
+        c.moveTo(a.x, a.y); c.lineTo(b.x, b.y);
+      }
+    }
+    for (let ty = minTy; ty <= maxTy; ty++) {
+      for (let tx = minTx; tx < maxTx; tx++) {
+        const a = tileToWorld(tx, ty), b = tileToWorld(tx + 1, ty);
+        c.moveTo(a.x, a.y); c.lineTo(b.x, b.y);
+      }
+    }
+    c.stroke();
+
+    if (state.tool === 'grid_vertices') {
+      const rad = 4 / state.camera.zoom;
+      for (let tx = minTx; tx <= maxTx; tx++) {
+        for (let ty = minTy; ty <= maxTy; ty++) {
+          const pt = tileToWorld(tx, ty);
+          const key = `${tx},${ty}`;
+          const isModified = state.vertexOffsets.has(key);
+          const isSel = state.selectedVertices.has(key);
+          c.fillStyle = isSel ? '#f59e0b' : (isModified ? '#38bdf8' : 'rgba(226,232,240,0.85)');
+          c.beginPath();
+          c.arc(pt.x, pt.y, isSel ? rad * 1.45 : rad, 0, Math.PI * 2);
+          c.fill();
+          if (isSel) {
+            c.strokeStyle = '#ffffff';
+            c.lineWidth = 1 / state.camera.zoom;
+            c.stroke();
+          }
+        }
+      }
+
+      if (state.marquee) {
+        const m = state.marquee;
+        c.strokeStyle = '#38bdf8';
+        c.fillStyle = 'rgba(56,189,248,0.12)';
+        c.lineWidth = 1 / state.camera.zoom;
+        c.fillRect(m.x1, m.y1, m.x2 - m.x1, m.y2 - m.y1);
+        c.strokeRect(m.x1, m.y1, m.x2 - m.x1, m.y2 - m.y1);
+      }
+    }
+    c.restore();
+  }
+
+  function drawTiles(c) {
+    if (!state.show.tiles || state.tiles.size === 0) return;
+    c.save();
+    for (const [key, type] of state.tiles.entries()) {
+      const [tx, ty] = key.split(',').map(Number);
+      const p0 = tileToWorld(tx, ty);
+      const p1 = tileToWorld(tx + 1, ty);
+      const p2 = tileToWorld(tx + 1, ty + 1);
+      const p3 = tileToWorld(tx, ty + 1);
+      c.beginPath();
+      c.moveTo(p0.x, p0.y); c.lineTo(p1.x, p1.y);
+      c.lineTo(p2.x, p2.y); c.lineTo(p3.x, p3.y);
+      c.closePath();
+      c.fillStyle = type === 'walk' ? 'rgba(16,185,129,0.28)' : 'rgba(239,68,68,0.34)';
+      c.fill();
+      c.strokeStyle = type === 'walk' ? 'rgba(16,185,129,0.75)' : 'rgba(239,68,68,0.8)';
+      c.lineWidth = 1 / state.camera.zoom;
+      c.stroke();
+    }
+    c.restore();
+  }
+
+  function drawWallsAndObstacles(c) {
+    if (!state.show.walls) return;
+    c.save();
+    c.lineWidth = (state.tool === 'wall_erase' ? 3 : 2) / state.camera.zoom;
+
+    c.strokeStyle = state.tool === 'wall_erase' ? '#fb7185' : '#f59e0b';
+    for (const poly of state.walls) {
+      if (poly.length < 2) continue;
+      c.beginPath();
+      c.moveTo(poly[0].x, poly[0].y);
+      for (let i = 1; i < poly.length; i++) c.lineTo(poly[i].x, poly[i].y);
+      c.stroke();
+    }
+
+    for (const poly of state.obstacles) {
+      if (poly.length < 3) continue;
+      c.beginPath();
+      c.moveTo(poly[0].x, poly[0].y);
+      for (let i = 1; i < poly.length; i++) c.lineTo(poly[i].x, poly[i].y);
+      c.closePath();
+      c.fillStyle = 'rgba(239,68,68,0.22)';
+      c.fill();
+      c.strokeStyle = '#ef4444';
+      c.stroke();
+    }
+
+    if (state.activePoly && state.activePoly.length > 0) {
+      const pts = state.activePoly;
+      const isPoly = state.tool === 'wall_poly';
+      c.beginPath();
+      c.moveTo(pts[0].x, pts[0].y);
+      for (let i = 1; i < pts.length; i++) c.lineTo(pts[i].x, pts[i].y);
+      c.lineTo(state.pointer.wx, state.pointer.wy);
+      if (isPoly) c.closePath();
+      c.fillStyle = isPoly ? 'rgba(245,158,11,0.14)' : 'transparent';
+      if (isPoly) c.fill();
+      c.strokeStyle = '#fcd34d';
+      c.setLineDash([5 / state.camera.zoom, 3 / state.camera.zoom]);
+      c.stroke();
+      c.setLineDash([]);
+
+      pts.forEach((pt, i) => {
+        c.fillStyle = i === 0 && isPoly ? '#10b981' : '#fcd34d';
+        c.beginPath();
+        c.arc(pt.x, pt.y, 4 / state.camera.zoom, 0, Math.PI * 2);
+        c.fill();
+      });
+    }
+    c.restore();
+  }
+
+  function drawSpawnMarker(c) {
+    if (state.tool === 'play') return;
+    const { x, y } = state.spawn;
+    const r = 7 / state.camera.zoom;
+    c.save();
+    c.strokeStyle = '#10b981';
+    c.fillStyle = 'rgba(16,185,129,0.28)';
+    c.lineWidth = 2 / state.camera.zoom;
+    c.beginPath(); c.arc(x, y, r, 0, Math.PI * 2); c.fill(); c.stroke();
+    c.beginPath();
+    c.moveTo(x - r * 1.4, y); c.lineTo(x + r * 1.4, y);
+    c.moveTo(x, y - r * 1.4); c.lineTo(x, y + r * 1.4);
+    c.stroke();
+    c.font = `bold ${10 / state.camera.zoom}px Inter, sans-serif`;
+    c.fillStyle = '#6ee7b7';
+    c.fillText('SPAWN', x + r * 1.2, y - r * 0.6);
+    c.restore();
+  }
+
+  function drawGameCameraFrame(c) {
+    if (!state.gameCam.show && state.tool !== 'cam_preview') return;
+    const gc = state.gameCam;
+    const halfW = (gc.w / gc.zoom) / 2;
+    const halfH = (gc.h / gc.zoom) / 2;
+    c.save();
+    c.strokeStyle = '#38bdf8';
+    c.fillStyle = 'rgba(56,189,248,0.06)';
+    c.lineWidth = 2 / state.camera.zoom;
+    c.setLineDash([8 / state.camera.zoom, 4 / state.camera.zoom]);
+    c.fillRect(gc.x - halfW, gc.y - halfH, halfW * 2, halfH * 2);
+    c.strokeRect(gc.x - halfW, gc.y - halfH, halfW * 2, halfH * 2);
+    c.setLineDash([]);
+    c.font = `bold ${11 / state.camera.zoom}px Inter, sans-serif`;
+    c.fillStyle = '#7dd3fc';
+    c.fillText(`GAME CAM ${gc.w}×${gc.h} (${gc.zoom.toFixed(1)}x)`, gc.x - halfW + 6 / state.camera.zoom, gc.y - halfH - 5 / state.camera.zoom);
+    c.restore();
+  }
+
+  function drawYSortOverlays(c, isPlay) {
+    if (!state.show.ysort) return;
+    c.save();
+    for (const z of state.ysortZones) {
+      const behind = isPlay && isPlayerBehindZone(state.player.x, state.player.y, z);
+      if (!isPlay) {
+        c.strokeStyle = 'rgba(56,189,248,0.55)';
+        c.lineWidth = 1.5 / state.camera.zoom;
+        c.setLineDash([4 / state.camera.zoom, 3 / state.camera.zoom]);
+        c.strokeRect(z.box.x, z.box.y, z.box.w, z.box.h);
+        c.setLineDash([]);
+      }
+      c.strokeStyle = behind ? '#ef4444' : '#38bdf8';
+      c.lineWidth = 2.5 / state.camera.zoom;
+      c.beginPath();
+      c.moveTo(z.x1, z.y1);
+      c.lineTo(z.x2, z.y2);
+      c.stroke();
+    }
+
+    const d = state.ysortDraft;
+    if (d.step >= 1) {
+      c.fillStyle = '#38bdf8';
+      c.beginPath(); c.arc(d.x1, d.y1, 4 / state.camera.zoom, 0, Math.PI * 2); c.fill();
+    }
+    if (d.step >= 2) {
+      c.strokeStyle = '#38bdf8';
+      c.lineWidth = 2 / state.camera.zoom;
+      c.beginPath(); c.moveTo(d.x1, d.y1);
+      c.lineTo(d.step === 2 ? state.pointer.wx : d.x2, d.step === 2 ? state.pointer.wy : d.y2);
+      c.stroke();
+    }
+    if (d.step === 3) {
+      c.strokeStyle = '#a855f7';
+      c.lineWidth = 1.5 / state.camera.zoom;
+      c.strokeRect(d.bx, d.by, state.pointer.wx - d.bx, state.pointer.wy - d.by);
+    }
+    c.restore();
+  }
+
+  function getActivePlayerSprite() {
+    const anim = state.animations[state.player.animState] || state.animations.idle;
+    if (anim && anim.frames.length > 0) {
+      const idx = Math.floor(state.player.animTime * anim.fps) % anim.frames.length;
+      return anim.frames[idx].img;
+    }
+    return state.player.sprite;
+  }
+
+  function drawPlayer(c) {
+    const p = state.player;
+    const activeImg = getActivePlayerSprite();
+    if (activeImg && activeImg.complete) {
+      c.save();
+      c.translate(Math.round(p.x), Math.round(p.y + Math.sin(p.bob) * 1.5));
+      c.scale(p.scale * p.facing, p.scale);
+      c.imageSmoothingEnabled = false;
+      c.drawImage(activeImg, -activeImg.width / 2, -activeImg.height);
+      c.restore();
+      return;
+    }
+    c.save();
+    c.translate(Math.round(p.x), Math.round(p.y));
+    c.scale(p.scale * p.facing, p.scale);
+    const by = Math.round(Math.sin(p.bob) * 1);
+    c.fillStyle = 'rgba(0,0,0,0.4)';
+    c.beginPath(); c.ellipse(0, 0, 8, 3, 0, 0, Math.PI * 2); c.fill();
+    c.fillStyle = '#4c1d95'; c.fillRect(-5, -4, 4, 4);
+    c.fillStyle = '#1e293b'; c.fillRect(1, -4, 4, 4);
+    c.fillStyle = '#7e22ce'; c.fillRect(-6, -15 + by, 12, 11);
+    c.fillStyle = '#be123c'; c.fillRect(-2, -15 + by, 4, 11);
+    c.fillStyle = '#f8fafc'; c.fillRect(-7, -17 + by, 14, 3);
+    c.fillStyle = '#9a3412'; c.fillRect(-7, -27 + by, 14, 10);
+    c.fillStyle = '#fef3c7'; c.fillRect(-4, -25 + by, 8, 7);
+    c.fillStyle = '#0f172a'; c.fillRect(-2, -23 + by, 1, 2); c.fillRect(2, -23 + by, 1, 2);
+    c.fillStyle = '#9d174d'; c.fillRect(-8, -30 + by, 6, 4);
+    c.fillStyle = '#1e3a8a'; c.fillRect(2, -30 + by, 6, 4);
+    c.fillStyle = '#f8fafc'; c.fillRect(-2, -32 + by, 4, 5);
+    c.fillStyle = '#f59e0b'; c.fillRect(-10, -28 + by, 2, 2); c.fillRect(8, -28 + by, 2, 2);
+    c.restore();
+  }
+
+  function renderForegroundOcclusion(zonesBehind) {
+    compCtx.clearRect(0, 0, compCanvas.width, compCanvas.height);
+    compCtx.save();
+    compCtx.translate(compCanvas.width / 2, compCanvas.height / 2);
+    compCtx.scale(state.camera.zoom, state.camera.zoom);
+    compCtx.translate(-state.camera.x, -state.camera.y);
+    compCtx.imageSmoothingEnabled = false;
+
+    compCtx.drawImage(maskCanvas, -MASK_HALF, -MASK_HALF);
+    compCtx.fillStyle = '#a855f7';
+    for (const z of zonesBehind) {
+      compCtx.fillRect(z.box.x, z.box.y, z.box.w, z.box.h);
+    }
+    compCtx.globalCompositeOperation = 'source-in';
+    drawImages(compCtx);
+    compCtx.restore();
+
+    ctx.save();
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.drawImage(compCanvas, 0, 0);
+    ctx.restore();
+  }
+
+  function render() {
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    ctx.fillStyle = '#0d0f14';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+    ctx.save();
+    ctx.translate(canvas.width / 2, canvas.height / 2);
+    ctx.scale(state.camera.zoom, state.camera.zoom);
+    ctx.translate(-state.camera.x, -state.camera.y);
+    ctx.imageSmoothingEnabled = false;
+
+    drawImages(ctx);
+
+    if (state.tool === 'move_image') {
+      const sel = getSelectedImage();
+      if (sel && sel.img) {
+        ctx.strokeStyle = '#818cf8';
+        ctx.lineWidth = 2 / state.camera.zoom;
+        ctx.setLineDash([6 / state.camera.zoom, 4 / state.camera.zoom]);
+        ctx.strokeRect(sel.x, sel.y, sel.img.width * sel.scale, sel.img.height * sel.scale);
+        ctx.setLineDash([]);
+      }
+    }
+
+    drawGrid(ctx);
+    drawTiles(ctx);
+    drawWallsAndObstacles(ctx);
+    drawSpawnMarker(ctx);
+    drawGameCameraFrame(ctx);
+
+    if (state.tool === 'grid_3pt' && state.gridPts.length > 0) {
+      const labels = ['Origin', 'Axis-X', 'Axis-Y'];
+      ctx.strokeStyle = '#38bdf8';
+      ctx.lineWidth = 2 / state.camera.zoom;
+      ctx.beginPath();
+      ctx.moveTo(state.gridPts[0].x, state.gridPts[0].y);
+      if (state.gridPts[1]) ctx.lineTo(state.gridPts[1].x, state.gridPts[1].y);
+      ctx.moveTo(state.gridPts[0].x, state.gridPts[0].y);
+      ctx.lineTo(state.pointer.wx, state.pointer.wy);
+      ctx.stroke();
+      state.gridPts.forEach((pt, i) => {
+        ctx.fillStyle = i === 0 ? '#f59e0b' : (i === 1 ? '#10b981' : '#38bdf8');
+        ctx.beginPath(); ctx.arc(pt.x, pt.y, 4 / state.camera.zoom, 0, Math.PI * 2); ctx.fill();
+        ctx.font = `bold ${10 / state.camera.zoom}px Inter, sans-serif`;
+        ctx.fillText(labels[i], pt.x + 6 / state.camera.zoom, pt.y - 4 / state.camera.zoom);
+      });
+    }
+
+    if (state.tool === 'grid_line' && state.lineGridPts.length > 0) {
+      const pts = state.lineGridPts;
+      ctx.save();
+      ctx.lineWidth = 2 / state.camera.zoom;
+      if (pts.length >= 1) {
+        ctx.strokeStyle = '#10b981';
+        ctx.beginPath();
+        ctx.moveTo(pts[0].x, pts[0].y);
+        const endX = pts[1] ? pts[1].x : state.pointer.wx;
+        const endY = pts[1] ? pts[1].y : state.pointer.wy;
+        ctx.lineTo(endX, endY);
+        ctx.stroke();
+      }
+      if (pts.length >= 3) {
+        ctx.strokeStyle = '#38bdf8';
+        ctx.beginPath();
+        ctx.moveTo(pts[2].x, pts[2].y);
+        ctx.lineTo(state.pointer.wx, state.pointer.wy);
+        ctx.stroke();
+      }
+      const names = ['Col Start', 'Col End', 'Row Start', 'Row End'];
+      pts.forEach((pt, i) => {
+        ctx.fillStyle = i < 2 ? '#10b981' : '#38bdf8';
+        ctx.beginPath(); ctx.arc(pt.x, pt.y, 4.5 / state.camera.zoom, 0, Math.PI * 2); ctx.fill();
+        ctx.font = `bold ${10 / state.camera.zoom}px Inter, sans-serif`;
+        ctx.fillText(names[i], pt.x + 6 / state.camera.zoom, pt.y - 4 / state.camera.zoom);
+      });
+      ctx.restore();
+    }
+
+    if (state.show.mask && state.tool !== 'play') {
+      ctx.save();
+      ctx.globalAlpha = 0.5;
+      ctx.drawImage(maskCanvas, -MASK_HALF, -MASK_HALF);
+      ctx.restore();
+    }
+
+    const isPlay = state.tool === 'play';
+    if (isPlay) {
+      const zonesBehind = state.ysortZones.filter(z => isPlayerBehindZone(state.player.x, state.player.y, z));
+      drawPlayer(ctx);
+      renderForegroundOcclusion(zonesBehind);
+
+      const statusEl = document.getElementById('stat-ysort-live');
+      if (state.ysortZones.length === 0) {
+        statusEl.textContent = 'No Y-Sort zones defined yet.';
+      } else {
+        statusEl.innerHTML = state.ysortZones.map(z => {
+          const b = zonesBehind.includes(z);
+          return `<span class="badge ${b ? 'badge-behind' : 'badge-front'}">${z.name}: ${b ? 'BEHIND' : 'IN FRONT'}</span>`;
+        }).join(' ');
+      }
+    }
+
+    drawYSortOverlays(ctx, isPlay);
+
+    if (state.tool === 'mask_behind' || state.tool === 'mask_erase') {
+      const sz = state.brushSize;
+      const half = Math.floor(sz / 2);
+      ctx.strokeStyle = state.tool === 'mask_behind' ? '#c084fc' : '#f87171';
+      ctx.lineWidth = 1 / state.camera.zoom;
+      ctx.strokeRect(Math.floor(state.pointer.wx) - half, Math.floor(state.pointer.wy) - half, sz, sz);
+    }
+
+    ctx.strokeStyle = 'rgba(99,102,241,0.45)';
+    ctx.lineWidth = 1 / state.camera.zoom;
+    ctx.beginPath();
+    ctx.moveTo(-10, 0); ctx.lineTo(10, 0);
+    ctx.moveTo(0, -10); ctx.lineTo(0, 10);
+    ctx.stroke();
+
+    ctx.restore();
+  }
+
+  // ============================================================
+  // 7. PLAYTEST LOOP
+  // ============================================================
+  let lastTime = performance.now();
+  function loop(now) {
+    const dt = Math.min(0.05, (now - lastTime) / 1000);
+    lastTime = now;
+
+    if (state.tool === 'play') {
+      state.player.animTime += dt;
+      let dx = 0, dy = 0;
+      if (state.keys.has('w') || state.keys.has('arrowup')) dy -= 1;
+      if (state.keys.has('s') || state.keys.has('arrowdown')) dy += 1;
+      if (state.keys.has('a') || state.keys.has('arrowleft')) dx -= 1;
+      if (state.keys.has('d') || state.keys.has('arrowright')) dx += 1;
+
+      if (dx !== 0 || dy !== 0) {
+        state.player.targetX = null; state.player.targetY = null;
+        const len = Math.hypot(dx, dy);
+        dx /= len; dy /= len;
+      } else if (state.player.targetX !== null) {
+        const tx = state.player.targetX - state.player.x;
+        const ty = state.player.targetY - state.player.y;
+        const dist = Math.hypot(tx, ty);
+        if (dist < 4) { state.player.targetX = null; state.player.targetY = null; }
+        else { dx = tx / dist; dy = ty / dist; }
+      }
+
+      if (dx !== 0 || dy !== 0) {
+        state.player.animState = 'walk';
+        if (dx !== 0) state.player.facing = dx > 0 ? 1 : -1;
+        const step = state.player.speed * dt;
+        const nx = state.player.x + dx * step;
+        const ny = state.player.y + dy * step;
+        if (!isColliding(nx, state.player.y)) state.player.x = nx;
+        if (!isColliding(state.player.x, ny)) state.player.y = ny;
+        state.player.bob += dt * 14;
+      } else {
+        state.player.animState = 'idle';
+        state.player.bob = 0;
+      }
+
+      if (state.followPlayer) {
+        state.camera.x += (state.player.x - state.camera.x) * Math.min(1, dt * 8);
+        state.camera.y += (state.player.y - state.camera.y) * Math.min(1, dt * 8);
+      }
+    }
+
+    render();
+    requestAnimationFrame(loop);
+  }
+
+  // ============================================================
+  // 8. TOOL & UI CONTROLS
+  // ============================================================
+  const HINTS = {
+    pan: 'Drag to pan • Scroll to zoom • Shortcuts: W=Walk, S=Block, E=Erase Tile, T=Test',
+    cam_preview: 'Camera Preview: Drag anywhere to move the blue in-game camera frame',
+    move_image: 'Mode B (Fit Image): Drag active image to align with grid • Arrows nudge 1px (Shift = 10px)',
+    grid_3pt: 'Mode A (3-Point Grid): Click 3 corners of 1 floor tile → 1) Origin  2) Axis-X  3) Axis-Y',
+    grid_line: 'Mode C (Line Grid): Click 2 dots for a COLUMN (X-axis), then 2 dots for a ROW (Y-axis)',
+    grid_vertices: 'Mode D (Vertices): Drag dots • Shift+Click toggles • Shift+Drag marquee selects multiple',
+    tile_walk: 'Walk Tool (W): Click/drag inside the grid to paint Walkable (Green) tiles',
+    tile_block: 'Block Tool (S): Click/drag inside the grid to paint Blocked (Red) tiles',
+    tile_erase: 'Erase Tool (E): Click/drag inside the grid to erase tile markings',
+    wall_line: 'Click vertices to draw a polyline wall • Double-click or Enter to finish',
+    wall_poly: 'Click around a table/pillar to draw a CLOSED obstacle • Click green start dot or Enter to close',
+    wall_erase: 'Wall Eraser: Click or drag near any wall line or obstacle polygon to delete it',
+    set_spawn: 'Spawn Tool: Click a safe floor tile to set the Player Spawn/Respawn point',
+    mask_behind: 'Hard pixel-perfect brush (0 feather default) — paint pixels that cover the player',
+    mask_erase: 'Erase mask pixels',
+    ysort: 'Step 1/3: Click LEFT base/feet point of the object on the floor',
+    play: 'Playtest Mode (T to exit): WASD / Arrows or Click-to-Move • Watch BEHIND/IN FRONT badges live!'
+  };
+
+  function setTool(tool) {
+    if (tool !== 'wall_line' && tool !== 'wall_poly') cancelActivePoly();
+    if (tool !== 'grid_3pt') state.gridPts = [];
+    if (tool !== 'grid_line') state.lineGridPts = [];
+    if (tool !== 'grid_vertices') { state.selectedVertices.clear(); state.marquee = null; }
+    if (tool !== 'ysort') state.ysortDraft.step = 0;
+
+    if (tool === 'play') {
+      state.player.x = state.spawn.x;
+      state.player.y = state.spawn.y;
+      state.player.targetX = null;
+      state.player.targetY = null;
+      state.player.animTime = 0;
+    }
+
+    state.tool = tool;
+    document.querySelectorAll('#toolbar-tools .btn').forEach(b => {
+      b.classList.remove('active', 'play-active');
+      if (b.dataset.tool === tool) b.classList.add(tool === 'play' ? 'play-active' : 'active');
+    });
+    document.getElementById('stat-tool').textContent = tool;
+    document.getElementById('tool-hint').textContent = HINTS[tool] || '';
+    document.getElementById('play-bar').style.display = tool === 'play' ? 'flex' : 'none';
+    updateActionBar();
+  }
+
+  function updateActionBar() {
+    const bar = document.getElementById('action-bar');
+    const txt = document.getElementById('action-bar-text');
+    if (state.activePoly) {
+      bar.style.display = 'flex';
+      txt.textContent = state.tool === 'wall_poly' ? 'Drawing Closed Obstacle...' : 'Drawing Line Wall...';
+    } else if (state.tool === 'grid_3pt') {
+      bar.style.display = 'flex';
+      txt.textContent = `3-Point Grid (${state.gridPts.length}/3 points)`;
+    } else if (state.tool === 'grid_line') {
+      bar.style.display = 'flex';
+      txt.textContent = `Line Grid (${state.lineGridPts.length}/4 dots — ${state.lineGridPts.length < 2 ? 'Column X' : 'Row Y'})`;
+    } else if (state.tool === 'ysort' && state.ysortDraft.step > 0) {
+      bar.style.display = 'flex';
+      txt.textContent = `Y-Sort Step ${state.ysortDraft.step}/3`;
+    } else {
+      bar.style.display = 'none';
+    }
+  }
+
+  function finishActivePoly() {
+    if (!state.activePoly) return;
+    if (state.tool === 'wall_poly' && state.activePoly.length >= 3) {
+      state.obstacles.push(state.activePoly);
+      pushHistory();
+      showToast('Closed obstacle saved');
+    } else if (state.tool === 'wall_line' && state.activePoly.length >= 2) {
+      state.walls.push(state.activePoly);
+      pushHistory();
+      showToast('Line wall saved');
+    }
+    state.activePoly = null;
+    updateActionBar();
+    updateStats();
+  }
+
+  function cancelActivePoly() {
+    state.activePoly = null;
+    updateActionBar();
+  }
+
+  function syncSpawnUI() {
+    document.getElementById('spawn-coords').value = `${Math.round(state.spawn.x)}, ${Math.round(state.spawn.y)}`;
+  }
+
+  function renderAnimStrip() {
+    const st = state.selectedAnimState;
+    const anim = state.animations[st] || { fps: 6, frames: [] };
+    document.getElementById('anim-fps').value = anim.fps;
+    document.getElementById('anim-preview-label').textContent = `Frames (${st}): ${anim.frames.length}`;
+    const strip = document.getElementById('anim-frame-strip');
+    if (anim.frames.length === 0) {
+      strip.innerHTML = `<span style="font-size:10px;color:#64748b;padding:0 6px;">No frames loaded for "${st}".</span>`;
+      return;
+    }
+    strip.innerHTML = '';
+    anim.frames.forEach((f, idx) => {
+      const card = document.createElement('div');
+      card.className = 'anim-frame-card';
+      card.innerHTML = `<img src="${f.src}" /><span class="f-idx">${idx + 1}</span><button class="f-del" title="Remove frame">×</button>`;
+      card.querySelector('.f-del').addEventListener('click', (e) => {
+        e.stopPropagation();
+        anim.frames.splice(idx, 1);
+        renderAnimStrip();
+      });
+      strip.appendChild(card);
+    });
+  }
+
+  document.querySelectorAll('#toolbar-tools .btn').forEach(b => b.addEventListener('click', () => setTool(b.dataset.tool)));
+  document.getElementById('btn-action-finish').addEventListener('click', finishActivePoly);
+  document.getElementById('btn-action-cancel').addEventListener('click', () => {
+    cancelActivePoly(); state.gridPts = []; state.lineGridPts = []; state.ysortDraft.step = 0; updateActionBar();
+  });
+
+  document.getElementById('btn-undo').addEventListener('click', undo);
+  document.getElementById('btn-redo').addEventListener('click', redo);
+
+  document.getElementById('btn-mode-3pt').addEventListener('click', () => { setTool('grid_3pt'); state.gridPts = []; updateActionBar(); });
+  document.getElementById('btn-mode-line').addEventListener('click', () => { setTool('grid_line'); state.lineGridPts = []; updateActionBar(); });
+  document.getElementById('btn-mode-verts').addEventListener('click', () => { setTool('grid_vertices'); updateActionBar(); });
+  document.getElementById('btn-mode-fit').addEventListener('click', () => {
+    state.grid.mode = 'standard';
+    state.grid.ux = state.grid.w / 2; state.grid.uy = state.grid.h / 2;
+    state.grid.vx = -state.grid.w / 2; state.grid.vy = state.grid.h / 2;
+    syncGridUI();
+    pushHistory();
+    setTool('move_image');
+    showToast('Switched to Fit Image mode (drag/scale image)');
+  });
+  document.getElementById('btn-reset-verts').addEventListener('click', () => {
+    if (state.vertexOffsets.size === 0) return;
+    state.vertexOffsets.clear();
+    state.selectedVertices.clear();
+    pushHistory();
+    showToast('All vertex offsets reset');
+  });
+  document.getElementById('chk-vert-snap').addEventListener('change', e => state.snapVertices = e.target.checked);
+  document.getElementById('btn-start-ysort').addEventListener('click', () => setTool('ysort'));
+
+  function syncGridUI() {
+    document.getElementById('grid-w').value = Math.round(state.grid.w);
+    document.getElementById('grid-h').value = Math.round(state.grid.h);
+    document.getElementById('grid-ox').value = Math.round(state.grid.ox);
+    document.getElementById('grid-oy').value = Math.round(state.grid.oy);
+    document.getElementById('grid-cols').value = state.grid.cols;
+    document.getElementById('grid-rows').value = state.grid.rows;
+    document.getElementById('grid-opacity').value = state.grid.opacity;
+    document.getElementById('grid-op-val').textContent = `${Math.round(state.grid.opacity * 100)}%`;
+    document.getElementById('grid-basis-info').textContent =
+      state.grid.mode === 'custom3pt' || state.grid.mode === 'line2'
+        ? `${state.grid.mode === 'line2' ? 'Line Grid' : 'Custom 3-Pt'} | u(${Math.round(state.grid.ux)},${Math.round(state.grid.uy)}) v(${Math.round(state.grid.vx)},${Math.round(state.grid.vy)})`
+        : `Standard 2:1 (${Math.round(state.grid.w)}×${Math.round(state.grid.h)})`;
+  }
+
+  function updateStats() {
+    document.getElementById('stat-tiles').textContent = state.tiles.size;
+    document.getElementById('stat-walls').textContent = state.walls.length;
+    document.getElementById('stat-polys').textContent = state.obstacles.length;
+    document.getElementById('stat-ysort').textContent = state.ysortZones.length;
+  }
+
+  function renderLayerList() {
+    const list = document.getElementById('layer-list');
+    if (state.images.length === 0) {
+      list.innerHTML = `<div class="empty-msg">No images loaded. Add PNG/JPG/WebP layers to stitch rooms together.</div>`;
+      document.getElementById('selected-img-props').style.display = 'none';
+      return;
+    }
+    list.innerHTML = '';
+    state.images.forEach((item, idx) => {
+      const el = document.createElement('div');
+      el.className = `layer-item ${item.id === state.selectedImageId ? 'sel' : ''}`;
+      el.innerHTML = `
+        <button class="btn" data-act="vis" style="padding:1px 4px">${item.visible ? '👁️' : '🚫'}</button>
+        <span class="layer-name">${item.name}</span>
+        <button class="btn" data-act="up" style="padding:1px 3px" title="Back">↑</button>
+        <button class="btn" data-act="dn" style="padding:1px 3px" title="Front">↓</button>
+        <button class="btn btn-danger" data-act="del" style="padding:1px 4px">✕</button>
+      `;
+      el.addEventListener('click', (e) => {
+        const act = e.target.dataset.act;
+        if (act === 'vis') { item.visible = !item.visible; pushHistory(); renderLayerList(); return; }
+        if (act === 'up' && idx > 0) { [state.images[idx - 1], state.images[idx]] = [state.images[idx], state.images[idx - 1]]; pushHistory(); renderLayerList(); return; }
+        if (act === 'dn' && idx < state.images.length - 1) { [state.images[idx + 1], state.images[idx]] = [state.images[idx], state.images[idx + 1]]; pushHistory(); renderLayerList(); return; }
+        if (act === 'del') {
+          state.images.splice(idx, 1);
+          if (state.selectedImageId === item.id) state.selectedImageId = state.images[0]?.id || null;
+          pushHistory(); renderLayerList(); syncImagePropsUI(); return;
+        }
+        state.selectedImageId = item.id;
+        renderLayerList(); syncImagePropsUI();
+      });
+      list.appendChild(el);
+    });
+    syncImagePropsUI();
+  }
+
+  function syncImagePropsUI() {
+    const sel = getSelectedImage();
+    const box = document.getElementById('selected-img-props');
+    if (!sel) { box.style.display = 'none'; return; }
+    box.style.display = 'flex';
+    document.getElementById('img-x').value = Math.round(sel.x);
+    document.getElementById('img-y').value = Math.round(sel.y);
+    document.getElementById('img-scale').value = sel.scale.toFixed(2);
+    document.getElementById('img-scale-slider').value = sel.scale;
+    document.getElementById('img-scale-val').textContent = `${sel.scale.toFixed(2)}x`;
+    document.getElementById('img-opacity').value = sel.opacity;
+    document.getElementById('img-op-val').textContent = `${Math.round(sel.opacity * 100)}%`;
+  }
+
+  function renderYSortList() {
+    const list = document.getElementById('ysort-list');
+    if (state.ysortZones.length === 0) {
+      list.innerHTML = `<div class="empty-msg">No Y-Sort zones yet.</div>`;
+      return;
+    }
+    list.innerHTML = '';
+    state.ysortZones.forEach((z, idx) => {
+      const el = document.createElement('div');
+      el.className = 'layer-item';
+      el.innerHTML = `<span style="color:#38bdf8">📏</span><span class="layer-name">${z.name}</span><button class="btn btn-danger" style="padding:1px 4px">✕</button>`;
+      el.querySelector('button').addEventListener('click', () => {
+        state.ysortZones.splice(idx, 1);
+        pushHistory(); renderYSortList(); updateStats();
+      });
+      list.appendChild(el);
+    });
+  }
+
+  // ============================================================
+  // 9. POINTER & KEYBOARD EVENTS
+  // ============================================================
+  function updatePointer(e) {
+    const rect = canvas.getBoundingClientRect();
+    state.pointer.sx = e.clientX - rect.left;
+    state.pointer.sy = e.clientY - rect.top;
+    const w = screenToWorld(state.pointer.sx, state.pointer.sy);
+    state.pointer.wx = w.x;
+    state.pointer.wy = w.y;
+    const t = worldToTile(w.x, w.y);
+    document.getElementById('stat-world').textContent = `${Math.round(w.x)}, ${Math.round(w.y)}`;
+    document.getElementById('stat-tile').textContent = `${t.tx}, ${t.ty}`;
+  }
+
+  function paintTileAt(wx, wy, mode) {
+    const { tx, ty, inBounds } = worldToTile(wx, wy);
+    if (!inBounds) return;
+    const key = `${tx},${ty}`;
+    if (mode === 'erase') {
+      if (state.tiles.has(key)) { state.tiles.delete(key); state.strokeDirty = true; }
+    } else if (state.tiles.get(key) !== mode) {
+      state.tiles.set(key, mode); state.strokeDirty = true;
+    }
+    updateStats();
+  }
+
+  canvas.addEventListener('mousedown', (e) => {
+    updatePointer(e);
+    state.pointer.down = true;
+    state.pointer.button = e.button;
+    state.strokeDirty = false;
+    state.imgDragDirty = false;
+
+    if (e.button === 1 || state.spaceDown || state.tool === 'pan') {
+      state.drag = { sx: state.pointer.sx, sy: state.pointer.sy, camX: state.camera.x, camY: state.camera.y };
+      return;
+    }
+    if (e.button !== 0) return;
+
+    const pt = snapPoint(state.pointer.wx, state.pointer.wy);
+
+    if (state.tool === 'play') {
+      state.player.targetX = state.pointer.wx;
+      state.player.targetY = state.pointer.wy;
+    } else if (state.tool === 'cam_preview') {
+      state.drag = { sx: state.pointer.sx, sy: state.pointer.sy, gcX: state.gameCam.x, gcY: state.gameCam.y };
+    } else if (state.tool === 'set_spawn') {
+      state.spawn = { x: Math.round(state.pointer.wx), y: Math.round(state.pointer.wy) };
+      state.player.x = state.spawn.x;
+      state.player.y = state.spawn.y;
+      syncSpawnUI();
+      pushHistory();
+      showToast(`Spawn set to ${state.spawn.x}, ${state.spawn.y}`);
+    } else if (state.tool === 'move_image') {
+      const sel = getSelectedImage();
+      if (sel) state.drag = { sx: state.pointer.sx, sy: state.pointer.sy, imgX: sel.x, imgY: sel.y };
+    } else if (state.tool === 'grid_3pt') {
+      state.gridPts.push({ x: Math.round(state.pointer.wx), y: Math.round(state.pointer.wy) });
+      updateActionBar();
+      if (state.gridPts.length === 3) {
+        const [p0, p1, p2] = state.gridPts;
+        state.grid.mode = 'custom3pt';
+        state.grid.ox = p0.x; state.grid.oy = p0.y;
+        state.grid.ux = p1.x - p0.x; state.grid.uy = p1.y - p0.y;
+        state.grid.vx = p2.x - p0.x; state.grid.vy = p2.y - p0.y;
+        state.grid.w = Math.hypot(state.grid.ux - state.grid.vx, state.grid.uy - state.grid.vy);
+        state.grid.h = Math.hypot(state.grid.ux + state.grid.vx, state.grid.uy + state.grid.vy);
+        state.gridPts = [];
+        syncGridUI();
+        pushHistory();
+        setTool('tile_walk');
+        showToast('3-Point Custom Grid calibrated!');
+      }
+    } else if (state.tool === 'grid_line') {
+      state.lineGridPts.push({ x: Math.round(state.pointer.wx), y: Math.round(state.pointer.wy) });
+      pushHistory();
+      updateActionBar();
+      if (state.lineGridPts.length === 4) {
+        const [c0, c1, r0, r1] = state.lineGridPts;
+        state.grid.mode = 'line2';
+        state.grid.ox = c0.x; state.grid.oy = c0.y;
+        state.grid.ux = c1.x - c0.x; state.grid.uy = c1.y - c0.y;
+        state.grid.vx = r1.x - r0.x; state.grid.vy = r1.y - r0.y;
+        state.grid.w = Math.hypot(state.grid.ux - state.grid.vx, state.grid.uy - state.grid.vy);
+        state.grid.h = Math.hypot(state.grid.ux + state.grid.vx, state.grid.uy + state.grid.vy);
+        state.lineGridPts = [];
+        state.vertexOffsets.clear();
+        state.selectedVertices.clear();
+        syncGridUI();
+        pushHistory();
+        showToast('Custom Line Grid built from X/Y lines!');
+      }
+    } else if (state.tool === 'grid_vertices') {
+      const halfC = Math.floor(state.grid.cols / 2);
+      const halfR = Math.floor(state.grid.rows / 2);
+      const hitRad = 10 / state.camera.zoom;
+      let bestKey = null, bestDist = hitRad;
+      for (let tx = -halfC; tx <= -halfC + state.grid.cols; tx++) {
+        for (let ty = -halfR; ty <= -halfR + state.grid.rows; ty++) {
+          const p = tileToWorld(tx, ty);
+          const d = Math.hypot(state.pointer.wx - p.x, state.pointer.wy - p.y);
+          if (d < bestDist) { bestDist = d; bestKey = `${tx},${ty}`; }
+        }
+      }
+      if (bestKey) {
+        if (e.shiftKey) {
+          if (state.selectedVertices.has(bestKey)) state.selectedVertices.delete(bestKey);
+          else state.selectedVertices.add(bestKey);
+        } else if (!state.selectedVertices.has(bestKey)) {
+          state.selectedVertices.clear();
+          state.selectedVertices.add(bestKey);
+        }
+        state.dragVertexOrigins.clear();
+        for (const k of state.selectedVertices) {
+          const cur = state.vertexOffsets.get(k) || { dx: 0, dy: 0 };
+          state.dragVertexOrigins.set(k, { dx: cur.dx, dy: cur.dy });
+        }
+        state.drag.wx = state.pointer.wx;
+        state.drag.wy = state.pointer.wy;
+        state.vertexDirty = false;
+      } else if (e.shiftKey) {
+        state.marquee = {
+          x1: state.pointer.wx, y1: state.pointer.wy,
+          x2: state.pointer.wx, y2: state.pointer.wy
+        };
+      } else {
+        state.selectedVertices.clear();
+      }
+    } else if (state.tool === 'tile_walk') {
+      paintTileAt(state.pointer.wx, state.pointer.wy, 'walk');
+    } else if (state.tool === 'tile_block') {
+      paintTileAt(state.pointer.wx, state.pointer.wy, 'block');
+    } else if (state.tool === 'tile_erase') {
+      paintTileAt(state.pointer.wx, state.pointer.wy, 'erase');
+    } else if (state.tool === 'wall_erase') {
+      eraseWallAt(state.pointer.wx, state.pointer.wy);
+    } else if (state.tool === 'wall_line' || state.tool === 'wall_poly') {
+      if (!state.activePoly) state.activePoly = [];
+      const first = state.activePoly[0];
+      if (state.tool === 'wall_poly' && state.activePoly.length >= 3 && first &&
+          Math.hypot(pt.x - first.x, pt.y - first.y) < 10 / state.camera.zoom) {
+        finishActivePoly();
+      } else {
+        state.activePoly.push(pt);
+        updateActionBar();
+      }
+    } else if (state.tool === 'mask_behind') {
+      applyMaskBrush(state.pointer.wx, state.pointer.wy, false);
+      state.strokeDirty = true;
+    } else if (state.tool === 'mask_erase') {
+      applyMaskBrush(state.pointer.wx, state.pointer.wy, true);
+      state.strokeDirty = true;
+    } else if (state.tool === 'ysort') {
+      const d = state.ysortDraft;
+      if (d.step === 0) {
+        d.x1 = Math.round(state.pointer.wx); d.y1 = Math.round(state.pointer.wy);
+        d.step = 1;
+        document.getElementById('tool-hint').textContent = 'Step 2/3: Click RIGHT base/feet point of the object';
+      } else if (d.step === 1) {
+        d.x2 = Math.round(state.pointer.wx); d.y2 = Math.round(state.pointer.wy);
+        d.step = 2;
+        document.getElementById('tool-hint').textContent = 'Step 3/3: Drag a box over the object above the baseline';
+      } else if (d.step === 2) {
+        d.bx = state.pointer.wx; d.by = state.pointer.wy;
+        d.step = 3;
+      }
+      updateActionBar();
+    }
+  });
+
+  canvas.addEventListener('mousemove', (e) => {
+    updatePointer(e);
+    if (!state.pointer.down) return;
+
+    if (state.pointer.button === 1 || state.spaceDown || state.tool === 'pan') {
+      state.camera.x = state.drag.camX - (state.pointer.sx - state.drag.sx) / state.camera.zoom;
+      state.camera.y = state.drag.camY - (state.pointer.sy - state.drag.sy) / state.camera.zoom;
+      return;
+    }
+    if (state.pointer.button !== 0) return;
+
+    if (state.tool === 'cam_preview') {
+      state.gameCam.x = Math.round(state.drag.gcX + (state.pointer.sx - state.drag.sx) / state.camera.zoom);
+      state.gameCam.y = Math.round(state.drag.gcY + (state.pointer.sy - state.drag.sy) / state.camera.zoom);
+    } else if (state.tool === 'move_image') {
+      const sel = getSelectedImage();
+      if (sel) {
+        const dx = (state.pointer.sx - state.drag.sx) / state.camera.zoom;
+        const dy = (state.pointer.sy - state.drag.sy) / state.camera.zoom;
+        const pos = snapPoint(state.drag.imgX + dx, state.drag.imgY + dy);
+        sel.x = pos.x; sel.y = pos.y;
+        state.imgDragDirty = true;
+        syncImagePropsUI();
+      }
+    } else if (state.tool === 'grid_vertices') {
+      if (state.marquee) {
+        state.marquee.x2 = state.pointer.wx;
+        state.marquee.y2 = state.pointer.wy;
+      } else if (state.dragVertexOrigins.size > 0) {
+        let ddx = state.pointer.wx - state.drag.wx;
+        let ddy = state.pointer.wy - state.drag.wy;
+        if (state.snapVertices) {
+          ddx = Math.round(ddx / 4) * 4;
+          ddy = Math.round(ddy / 4) * 4;
+        }
+        for (const [k, orig] of state.dragVertexOrigins.entries()) {
+          state.vertexOffsets.set(k, {
+            dx: Math.round(orig.dx + ddx),
+            dy: Math.round(orig.dy + ddy)
+          });
+        }
+        state.vertexDirty = true;
+      }
+    } else if (state.tool === 'tile_walk') {
+      paintTileAt(state.pointer.wx, state.pointer.wy, 'walk');
+    } else if (state.tool === 'tile_block') {
+      paintTileAt(state.pointer.wx, state.pointer.wy, 'block');
+    } else if (state.tool === 'tile_erase') {
+      paintTileAt(state.pointer.wx, state.pointer.wy, 'erase');
+    } else if (state.tool === 'wall_erase') {
+      eraseWallAt(state.pointer.wx, state.pointer.wy);
+    } else if (state.tool === 'mask_behind') {
+      applyMaskBrush(state.pointer.wx, state.pointer.wy, false);
+      state.strokeDirty = true;
+    } else if (state.tool === 'mask_erase') {
+      applyMaskBrush(state.pointer.wx, state.pointer.wy, true);
+      state.strokeDirty = true;
+    }
+  });
+
+  window.addEventListener('mouseup', () => {
+    if (state.tool === 'grid_vertices' && state.marquee) {
+      const m = state.marquee;
+      const minX = Math.min(m.x1, m.x2), maxX = Math.max(m.x1, m.x2);
+      const minY = Math.min(m.y1, m.y2), maxY = Math.max(m.y1, m.y2);
+      const halfC = Math.floor(state.grid.cols / 2);
+      const halfR = Math.floor(state.grid.rows / 2);
+      for (let tx = -halfC; tx <= -halfC + state.grid.cols; tx++) {
+        for (let ty = -halfR; ty <= -halfR + state.grid.rows; ty++) {
+          const p = tileToWorld(tx, ty);
+          if (p.x >= minX && p.x <= maxX && p.y >= minY && p.y <= maxY) {
+            state.selectedVertices.add(`${tx},${ty}`);
+          }
+        }
+      }
+      state.marquee = null;
+    }
+
+    if (state.tool === 'ysort' && state.ysortDraft.step === 3) {
+      const d = state.ysortDraft;
+      const x = Math.min(d.bx, state.pointer.wx);
+      const y = Math.min(d.by, state.pointer.wy);
+      const w = Math.abs(state.pointer.wx - d.bx);
+      const h = Math.abs(state.pointer.wy - d.by);
+      if (w > 4 && h > 4) {
+        state.ysortZones.push({
+          id: `yz_${Date.now()}`,
+          name: `Zone ${state.ysortZones.length + 1}`,
+          x1: d.x1, y1: d.y1, x2: d.x2, y2: d.y2,
+          box: { x: Math.round(x), y: Math.round(y), w: Math.round(w), h: Math.round(h) }
+        });
+        pushHistory(); renderYSortList(); updateStats();
+        showToast('Y-Sort zone created!');
+      }
+      d.step = 0;
+      document.getElementById('tool-hint').textContent = HINTS.ysort;
+      updateActionBar();
+    }
+
+    if (state.strokeDirty || state.imgDragDirty || state.vertexDirty) {
+      state.strokeDirty = false;
+      state.imgDragDirty = false;
+      state.vertexDirty = false;
+      pushHistory();
+    }
+    state.dragVertexOrigins.clear();
+    state.pointer.down = false;
+  });
+
+  canvas.addEventListener('dblclick', () => {
+    if (state.activePoly) finishActivePoly();
+  });
+
+  canvas.addEventListener('wheel', (e) => {
+    e.preventDefault();
+    const factor = e.deltaY < 0 ? 1.15 : 0.87;
+    const before = screenToWorld(state.pointer.sx, state.pointer.sy);
+    state.camera.zoom = Math.max(0.1, Math.min(16, state.camera.zoom * factor));
+    const after = screenToWorld(state.pointer.sx, state.pointer.sy);
+    state.camera.x += before.x - after.x;
+    state.camera.y += before.y - after.y;
+    document.getElementById('zoom-label').textContent = `${Math.round(state.camera.zoom * 100)}%`;
+  }, { passive: false });
+
+  window.addEventListener('keydown', (e) => {
+    if (e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT') return;
+    const k = e.key.toLowerCase();
+
+    if ((e.ctrlKey || e.metaKey) && k === 'z') {
+      e.preventDefault();
+      if (e.shiftKey) redo(); else undo();
+      return;
+    }
+    if ((e.ctrlKey || e.metaKey) && k === 'y') {
+      e.preventDefault();
+      redo();
+      return;
+    }
+
+    // Global Test toggle (T)
+    if (k === 't' && !e.ctrlKey && !e.metaKey) {
+      e.preventDefault();
+      setTool(state.tool === 'play' ? 'pan' : 'play');
+      return;
+    }
+
+    // Edit-mode shortcuts: W=Walk, S=Block, E=Erase Tile
+    if (state.tool !== 'play' && !e.ctrlKey && !e.metaKey) {
+      if (k === 'w') { setTool('tile_walk'); return; }
+      if (k === 's') { setTool('tile_block'); return; }
+      if (k === 'e') { setTool('tile_erase'); return; }
+    }
+
+    state.keys.add(k);
+    if (k === ' ') { state.spaceDown = true; e.preventDefault(); }
+    if (k === 'enter' && state.activePoly) finishActivePoly();
+    if (k === 'escape') { cancelActivePoly(); state.gridPts = []; state.lineGridPts = []; state.selectedVertices.clear(); state.marquee = null; state.ysortDraft.step = 0; updateActionBar(); }
+
+    if (state.tool === 'move_image') {
+      const sel = getSelectedImage();
+      const step = e.shiftKey ? 10 : 1;
+      let moved = false;
+      if (sel) {
+        if (k === 'arrowleft') { sel.x -= step; moved = true; }
+        if (k === 'arrowright') { sel.x += step; moved = true; }
+        if (k === 'arrowup') { sel.y -= step; moved = true; }
+        if (k === 'arrowdown') { sel.y += step; moved = true; }
+        if (moved) {
+          e.preventDefault();
+          syncImagePropsUI();
+          pushHistory();
+        }
+      }
+    }
+  });
+
+  window.addEventListener('keyup', (e) => {
+    const k = e.key.toLowerCase();
+    state.keys.delete(k);
+    if (k === ' ') state.spaceDown = false;
+  });
+
+  // ============================================================
+  // 10. SIDEBAR & IMPORT/EXPORT WIRING
+  // ============================================================
+  document.getElementById('btn-zoom-in').addEventListener('click', () => {
+    state.camera.zoom = Math.min(16, state.camera.zoom * 1.25);
+    document.getElementById('zoom-label').textContent = `${Math.round(state.camera.zoom * 100)}%`;
+  });
+  document.getElementById('btn-zoom-out').addEventListener('click', () => {
+    state.camera.zoom = Math.max(0.1, state.camera.zoom / 1.25);
+    document.getElementById('zoom-label').textContent = `${Math.round(state.camera.zoom * 100)}%`;
+  });
+  document.getElementById('btn-zoom-reset').addEventListener('click', () => {
+    state.camera = { x: 0, y: 0, zoom: 1 };
+    document.getElementById('zoom-label').textContent = '100%';
+  });
+  document.getElementById('btn-toggle-sidebar').addEventListener('click', () => {
+    document.getElementById('sidebar').classList.toggle('hidden');
+    setTimeout(resizeCanvas, 30);
+  });
+
+  // Camera Preview controls
+  document.getElementById('chk-cam-frame-show').addEventListener('change', e => state.gameCam.show = e.target.checked);
+  ['cam-frame-w', 'cam-frame-h', 'cam-frame-zoom'].forEach(id => {
+    document.getElementById(id).addEventListener('input', e => {
+      const v = Number(e.target.value);
+      if (id === 'cam-frame-w') state.gameCam.w = Math.max(120, v || 480);
+      if (id === 'cam-frame-h') state.gameCam.h = Math.max(80, v || 270);
+      if (id === 'cam-frame-zoom') state.gameCam.zoom = Math.max(0.2, v || 1);
+    });
+  });
+  document.getElementById('btn-cam-pan-tool').addEventListener('click', () => {
+    state.gameCam.show = true;
+    document.getElementById('chk-cam-frame-show').checked = true;
+    setTool('cam_preview');
+  });
+  document.getElementById('btn-cam-snap-spawn').addEventListener('click', () => {
+    state.gameCam.x = state.spawn.x;
+    state.gameCam.y = state.spawn.y;
+    state.gameCam.show = true;
+    document.getElementById('chk-cam-frame-show').checked = true;
+    showToast('Camera centered on Spawn');
+  });
+
+  // Spawn controls
+  document.getElementById('btn-pick-spawn').addEventListener('click', () => setTool('set_spawn'));
+  document.getElementById('btn-respawn-side').addEventListener('click', () => {
+    state.player.x = state.spawn.x;
+    state.player.y = state.spawn.y;
+    state.player.targetX = null;
+    showToast('Player respawned at spawn point');
+  });
+  document.getElementById('btn-exit-play').addEventListener('click', () => setTool('pan'));
+
+  // Animation controls
+  document.getElementById('anim-state-select').addEventListener('change', e => {
+    state.selectedAnimState = e.target.value;
+    renderAnimStrip();
+  });
+  document.getElementById('anim-fps').addEventListener('input', e => {
+    const st = state.selectedAnimState;
+    state.animations[st].fps = Math.max(1, Math.min(30, Number(e.target.value) || 6));
+  });
+  document.getElementById('input-anim-frames').addEventListener('change', e => {
+    const files = Array.from(e.target.files).sort((a, b) => a.name.localeCompare(b.name));
+    const st = state.selectedAnimState;
+    files.forEach(file => {
+      const reader = new FileReader();
+      reader.onload = ev => {
+        const img = new Image();
+        img.onload = () => {
+          state.animations[st].frames.push({ src: ev.target.result, img });
+          renderAnimStrip();
+        };
+        img.src = ev.target.result;
+      };
+      reader.readAsDataURL(file);
+    });
+    showToast(`Loaded ${files.length} frame(s) into "${st}"`);
+    e.target.value = '';
+  });
+  document.getElementById('btn-clear-anim').addEventListener('click', () => {
+    state.animations[state.selectedAnimState].frames = [];
+    renderAnimStrip();
+    showToast(`Cleared "${state.selectedAnimState}" frames`);
+  });
+
+  // Upload images
+  document.getElementById('input-add-image').addEventListener('change', (e) => {
+    Array.from(e.target.files).forEach(file => {
+      const reader = new FileReader();
+      reader.onload = ev => {
+        const img = new Image();
+        img.onload = () => {
+          const id = `img_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+          state.images.push({
+            id, name: file.name, img, src: ev.target.result,
+            x: Math.round(-img.width / 2), y: Math.round(-img.height / 2),
+            scale: 1, opacity: 1, visible: true
+          });
+          state.selectedImageId = id;
+          renderLayerList();
+          pushHistory();
+          showToast(`Loaded "${file.name}"`);
+        };
+        img.src = ev.target.result;
+      };
+      reader.readAsDataURL(file);
+    });
+    e.target.value = '';
+  });
+
+  // Active image transform controls
+  ['img-x', 'img-y', 'img-scale', 'img-scale-slider', 'img-opacity'].forEach(id => {
+    document.getElementById(id).addEventListener('input', e => {
+      const sel = getSelectedImage();
+      if (!sel) return;
+      if (id === 'img-x') sel.x = Number(e.target.value) || 0;
+      if (id === 'img-y') sel.y = Number(e.target.value) || 0;
+      if (id === 'img-scale' || id === 'img-scale-slider') {
+        sel.scale = Math.max(0.05, Number(e.target.value) || 1);
+      }
+      if (id === 'img-opacity') sel.opacity = Number(e.target.value);
+      syncImagePropsUI();
+    });
+    document.getElementById(id).addEventListener('change', () => pushHistory());
+  });
+  document.getElementById('chk-snap-grid').addEventListener('change', e => state.snapToGrid = e.target.checked);
+
+  // Grid controls
+  document.getElementById('chk-grid-visible').addEventListener('change', e => state.grid.visible = e.target.checked);
+  document.getElementById('grid-opacity').addEventListener('input', e => {
+    state.grid.opacity = Number(e.target.value);
+    syncGridUI();
+  });
+  ['grid-w', 'grid-h', 'grid-ox', 'grid-oy', 'grid-cols', 'grid-rows'].forEach(id => {
+    document.getElementById(id).addEventListener('input', e => {
+      const v = Number(e.target.value) || 0;
+      if (id === 'grid-w') { state.grid.w = Math.max(8, v); state.grid.ux = state.grid.w / 2; state.grid.vx = -state.grid.w / 2; state.grid.mode = 'standard'; }
+      if (id === 'grid-h') { state.grid.h = Math.max(8, v); state.grid.uy = state.grid.h / 2; state.grid.vy = state.grid.h / 2; state.grid.mode = 'standard'; }
+      if (id === 'grid-ox') state.grid.ox = v;
+      if (id === 'grid-oy') state.grid.oy = v;
+      if (id === 'grid-cols') state.grid.cols = Math.max(1, Math.min(60, Math.round(v)));
+      if (id === 'grid-rows') state.grid.rows = Math.max(1, Math.min(60, Math.round(v)));
+      syncGridUI();
+    });
+  });
+
+  // Export Grid-Only Preset
+  document.getElementById('btn-export-grid').addEventListener('click', () => {
+    const preset = {
+      type: 'isocraft_grid_preset',
+      version: '1.0',
+      exportedAt: new Date().toISOString(),
+      grid: { ...state.grid },
+      vertexOffsets: Array.from(state.vertexOffsets.entries()).map(([key, v]) => ({ key, dx: v.dx, dy: v.dy }))
+    };
+    const blob = new Blob([JSON.stringify(preset, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url; a.download = `isocraft_grid_${Date.now()}.json`; a.click();
+    URL.revokeObjectURL(url);
+    showToast('Exported Grid Preset!');
+  });
+
+  // Import Grid-Only Preset
+  document.getElementById('input-import-grid').addEventListener('change', e => {
+    const file = e.target.files[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = ev => {
+      try {
+        const d = JSON.parse(ev.target.result);
+        if (d.grid) Object.assign(state.grid, d.grid);
+        state.vertexOffsets.clear();
+        state.selectedVertices.clear();
+        if (Array.isArray(d.vertexOffsets)) {
+          d.vertexOffsets.forEach(o => state.vertexOffsets.set(o.key, { dx: o.dx, dy: o.dy }));
+        }
+        syncGridUI();
+        pushHistory();
+        showToast('Applied Grid Preset!');
+      } catch (err) {
+        showToast('Invalid grid preset JSON');
+        console.error(err);
+      }
+    };
+    reader.readAsText(file);
+    e.target.value = '';
+  });
+
+  // Brush & visibility controls
+  document.getElementById('brush-size').addEventListener('input', e => {
+    state.brushSize = Number(e.target.value);
+    document.getElementById('brush-size-val').textContent = `${state.brushSize} px${state.brushFeather === 0 ? ' (hard square)' : ''}`;
+  });
+  document.getElementById('brush-feather').addEventListener('input', e => {
+    state.brushFeather = Number(e.target.value);
+    document.getElementById('brush-feather-val').textContent = `${state.brushFeather} px${state.brushFeather === 0 ? ' (crisp)' : ''}`;
+    document.getElementById('brush-size-val').textContent = `${state.brushSize} px${state.brushFeather === 0 ? ' (hard square)' : ''}`;
+  });
+  document.getElementById('chk-show-tiles').addEventListener('change', e => state.show.tiles = e.target.checked);
+  document.getElementById('chk-show-walls').addEventListener('change', e => state.show.walls = e.target.checked);
+  document.getElementById('chk-show-mask').addEventListener('change', e => state.show.mask = e.target.checked);
+  document.getElementById('chk-show-ysort').addEventListener('change', e => state.show.ysort = e.target.checked);
+
+  document.getElementById('btn-clear-tiles').addEventListener('click', () => { state.tiles.clear(); pushHistory(); updateStats(); showToast('Tiles cleared'); });
+  document.getElementById('btn-clear-walls').addEventListener('click', () => { state.walls = []; state.obstacles = []; cancelActivePoly(); pushHistory(); updateStats(); showToast('Walls & obstacles cleared'); });
+  document.getElementById('btn-clear-mask').addEventListener('click', () => { maskCtx.clearRect(0, 0, MASK_SIZE, MASK_SIZE); pushHistory(); showToast('Mask cleared'); });
+
+  // Player controls
+  document.getElementById('chk-cam-follow').addEventListener('change', e => state.followPlayer = e.target.checked);
+  document.getElementById('btn-respawn').addEventListener('click', () => { state.player.x = state.spawn.x; state.player.y = state.spawn.y; state.player.targetX = null; });
+  document.getElementById('player-speed').addEventListener('input', e => state.player.speed = Math.max(20, Number(e.target.value) || 140));
+  document.getElementById('player-scale').addEventListener('input', e => state.player.scale = Math.max(0.1, Number(e.target.value) || 1.0));
+  document.getElementById('input-player-sprite').addEventListener('change', e => {
+    const file = e.target.files[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = ev => {
+      const img = new Image();
+      img.onload = () => { state.player.sprite = img; state.player.spriteSrc = ev.target.result; showToast(`Sprite loaded: ${file.name}`); };
+      img.src = ev.target.result;
+    };
+    reader.readAsDataURL(file);
+    e.target.value = '';
+  });
+
+  // Full Level JSON Export
+  document.getElementById('btn-export-json').addEventListener('click', () => {
+    const data = {
+      version: '2.3',
+      engine: 'IsoCraft',
+      exportedAt: new Date().toISOString(),
+      grid: state.grid,
+      gameCam: state.gameCam,
+      spawn: state.spawn,
+      animations: serializeAnimations(),
+      vertexOffsets: Array.from(state.vertexOffsets.entries()).map(([k, v]) => ({ key: k, dx: v.dx, dy: v.dy })),
+      images: state.images.map(i => ({ id: i.id, name: i.name, x: i.x, y: i.y, scale: i.scale, opacity: i.opacity, visible: i.visible, src: i.src })),
+      tiles: Array.from(state.tiles.entries()).map(([k, type]) => {
+        const [tx, ty] = k.split(',').map(Number);
+        return { tx, ty, type };
+      }),
+      walls: state.walls,
+      obstacles: state.obstacles,
+      ysortZones: state.ysortZones,
+      occlusionMask: { size: MASK_SIZE, originOffset: -MASK_HALF, dataUrl: maskCanvas.toDataURL('image/png') }
+    };
+    const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url; a.download = `isocraft_map_${Date.now()}.json`; a.click();
+    URL.revokeObjectURL(url);
+    showToast('Exported JSON!');
+  });
+
+  // Full Level JSON Import
+  document.getElementById('input-import-json').addEventListener('change', e => {
+    const file = e.target.files[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = ev => {
+      try {
+        const d = JSON.parse(ev.target.result);
+        if (d.grid) Object.assign(state.grid, d.grid);
+        if (d.gameCam) Object.assign(state.gameCam, d.gameCam);
+        if (d.spawn) { state.spawn = { ...d.spawn }; syncSpawnUI(); }
+        if (d.animations) deserializeAnimations(d.animations);
+        state.vertexOffsets.clear();
+        state.selectedVertices.clear();
+        if (Array.isArray(d.vertexOffsets)) d.vertexOffsets.forEach(o => state.vertexOffsets.set(o.key, { dx: o.dx, dy: o.dy }));
+        syncGridUI();
+        state.tiles.clear();
+        if (Array.isArray(d.tiles)) d.tiles.forEach(t => state.tiles.set(`${t.tx},${t.ty}`, t.type));
+        state.walls = Array.isArray(d.walls) ? d.walls : [];
+        state.obstacles = Array.isArray(d.obstacles) ? d.obstacles : [];
+        state.ysortZones = Array.isArray(d.ysortZones) ? d.ysortZones : [];
+
+        maskCtx.clearRect(0, 0, MASK_SIZE, MASK_SIZE);
+        if (d.occlusionMask?.dataUrl) {
+          const m = new Image();
+          m.onload = () => maskCtx.drawImage(m, 0, 0);
+          m.src = d.occlusionMask.dataUrl;
+        }
+        state.images = [];
+        if (Array.isArray(d.images)) {
+          state.images = d.images.map(meta => {
+            const img = new Image();
+            const entry = { ...meta, img };
+            img.onload = () => renderLayerList();
+            img.src = meta.src;
+            return entry;
+          });
+          state.selectedImageId = state.images[0]?.id || null;
+        }
+        renderLayerList(); renderYSortList(); updateStats(); pushHistory();
+        showToast('Imported JSON!');
+      } catch (err) {
+        showToast('Failed to parse JSON');
+        console.error(err);
+      }
+    };
+    reader.readAsText(file);
+    e.target.value = '';
+  });
+
+  // Init
+  window.addEventListener('load', () => {
+    resizeCanvas();
+    syncGridUI();
+    syncSpawnUI();
+    renderAnimStrip();
+    updateStats();
+    const saved = localStorage.getItem(AUTOSAVE_KEY);
+    if (saved) {
+      try {
+        restoreSnapshot(JSON.parse(saved));
+        showToast('Restored autosaved session');
+      } catch (e) {}
+    }
+    pushHistory();
+    requestAnimationFrame(loop);
+  });
+})();
+</script>
+</body>
+</html>
