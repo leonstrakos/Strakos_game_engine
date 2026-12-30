@@ -1,4 +1,4 @@
-// app.js — Main editor loop, pointer/keyboard events, UI wiring, speed presets, cache clear, and JSON Import/Export
+// app.js — Main editor loop, pointer/keyboard events, UI wiring, Playtest entity grabbing, and JSON Import/Export
 
 const HINTS = {
   pan: 'Drag to pan • Scroll to zoom • Shortcuts: W=Walk, S=Block, E=Erase Tile, T=Test',
@@ -17,8 +17,10 @@ const HINTS = {
   mask_behind: 'Hard pixel-perfect brush (0 feather default) — paint pixels that cover the player',
   mask_erase: 'Erase mask pixels',
   ysort: 'Step 1/3: Click LEFT base/feet point of the object on the floor',
-  play: 'Playtest Mode (T to exit): WASD / Arrows (Hold Shift to Run) or Click-to-Move'
+  play: 'Playtest (T to exit): WASD/Arrows or Click-to-Move • Drag Jester/Balls • Q/E: Rotate • C: Calibrate 4 Corners'
 };
+
+let editorGrabbedEntity = null;
 
 function clearEditorCache() {
   localStorage.removeItem(AUTOSAVE_KEY);
@@ -55,7 +57,6 @@ function setMoveMode(mode) {
 }
 
 function injectSpeedAndCacheUI() {
-  // Inject Clear Cache button in toolbar if missing
   const toolbar = document.getElementById('toolbar-tools');
   if (toolbar && !document.getElementById('btn-clear-cache')) {
     const btn = document.createElement('button');
@@ -68,7 +69,6 @@ function injectSpeedAndCacheUI() {
     toolbar.appendChild(btn);
   }
 
-  // Inject Walk / Run speed sliders right next to #player-speed if missing
   const speedInput = document.getElementById('player-speed');
   if (speedInput && !document.getElementById('player-walk-speed')) {
     const panel = document.createElement('div');
@@ -127,6 +127,13 @@ function setTool(tool) {
     state.player.targetX = null;
     state.player.targetY = null;
     state.player.animTime = 0;
+    editorGrabbedEntity = null;
+    if (typeof ensureEntitiesState === 'function') ensureEntitiesState();
+    if (!state.entities || state.entities.length === 0) {
+      state.entities = [
+        createEntity({ id: 'ball_1', type: 'ball', blueprintId: 'ball', x: state.spawn.x + 60, y: state.spawn.y + 10, z: 40, radius: 10, color: '#ef4444' })
+      ];
+    }
   }
 
   state.tool = tool;
@@ -317,7 +324,7 @@ function loop(now) {
     if (state.keys.has('d') || state.keys.has('arrowright')) dx += 1;
 
     if (dx !== 0 || dy !== 0) {
-      state.player.targetX = null; state.player.targetY = null;
+      state.player.targetX = null; state.player.targetY = null; 
       const len = Math.hypot(dx, dy);
       dx /= len; dy /= len;
     } else if (state.player.targetX !== null) {
@@ -340,9 +347,14 @@ function loop(now) {
       if (!isColliding(nx, state.player.y)) state.player.x = nx;
       if (!isColliding(state.player.x, ny)) state.player.y = ny;
       state.player.bob += dt * (isRunning ? 20 : 14);
-    } else {
+    } else if (!editorGrabbedEntity) {
       state.player.animState = 'idle';
       state.player.bob = 0;
+    }
+
+    if (typeof updateAllEntities === 'function') updateAllEntities(dt);
+    if (typeof ENTITY_BLUEPRINTS !== 'undefined' && ENTITY_BLUEPRINTS.jester && typeof updateEntityBlueprint === 'function') {
+      updateEntityBlueprint(state.player, ENTITY_BLUEPRINTS.jester, dt);
     }
 
     if (state.followPlayer) {
@@ -352,6 +364,17 @@ function loop(now) {
   }
 
   render();
+
+  if (state.tool === 'play') {
+    ctx.save();
+    ctx.translate(canvas.width / 2, canvas.height / 2);
+    ctx.scale(state.camera.zoom, state.camera.zoom);
+    ctx.translate(-state.camera.x, -state.camera.y);
+    if (typeof drawCalibrationOverlay === 'function') drawCalibrationOverlay(ctx);
+    if (typeof drawEntitiesYSorted === 'function') drawEntitiesYSorted(ctx);
+    ctx.restore();
+  }
+
   requestAnimationFrame(loop);
 }
 
@@ -382,8 +405,36 @@ canvas.addEventListener('mousedown', (e) => {
   const pt = snapPoint(state.pointer.wx, state.pointer.wy);
 
   if (state.tool === 'play') {
-    state.player.targetX = state.pointer.wx;
-    state.player.targetY = state.pointer.wy;
+    // 1) 4-corner calibration click mode (toggle with C)
+    if (typeof viewCalib !== 'undefined' && viewCalib.active) {
+      viewCalib.draftPts.push({ x: state.pointer.wx, y: state.pointer.wy });
+      if (viewCalib.draftPts.length === 4) {
+        setViewCalibration(state.viewAngle || 0, viewCalib.draftPts);
+        viewCalib.active = false;
+        viewCalib.draftPts = [];
+        showToast(`Saved 4-corner calibration for angle ${(state.viewAngle || 0) * 45}°`);
+      }
+      return;
+    }
+
+    // 2) Try grabbing player or any blueprint entity (balls, props)
+    if (typeof ENTITY_BLUEPRINTS !== 'undefined' && typeof pointerDownEntity === 'function') {
+      const ordered = [...(state.entities || [])].sort((a, b) => b.y - a.y);
+      for (const ent of ordered) {
+        const bp = ENTITY_BLUEPRINTS[ent.blueprintId];
+        if (bp && pointerDownEntity(ent, bp, state.pointer.wx, state.pointer.wy)) {
+          editorGrabbedEntity = ent;
+          ent.perchedOn = null;
+          return;
+        }
+      }
+      if (ENTITY_BLUEPRINTS.jester && pointerDownEntity(state.player, ENTITY_BLUEPRINTS.jester, state.pointer.wx, state.pointer.wy)) {
+        editorGrabbedEntity = state.player;
+        return;
+      }
+    }
+
+
   } else if (state.tool === 'cam_preview') {
     state.drag = { sx: state.pointer.sx, sy: state.pointer.sy, gcX: state.gameCam.x, gcY: state.gameCam.y };
   } else if (state.tool === 'set_spawn') {
@@ -518,6 +569,14 @@ canvas.addEventListener('mousemove', (e) => {
   }
   if (state.pointer.button !== 0) return;
 
+  if (state.tool === 'play' && editorGrabbedEntity) {
+    const bp = ENTITY_BLUEPRINTS[editorGrabbedEntity.blueprintId || 'jester'];
+    if (bp && typeof pointerMoveEntity === 'function') {
+      pointerMoveEntity(editorGrabbedEntity, bp, state.pointer.wx, state.pointer.wy, 1 / 60);
+    }
+    return;
+  }
+
   if (state.tool === 'cam_preview') {
     state.gameCam.x = Math.round(state.drag.gcX + (state.pointer.sx - state.drag.sx) / state.camera.zoom);
     state.gameCam.y = Math.round(state.drag.gcY + (state.pointer.sy - state.drag.sy) / state.camera.zoom);
@@ -565,6 +624,20 @@ canvas.addEventListener('mousemove', (e) => {
 });
 
 window.addEventListener('mouseup', () => {
+  if (state.tool === 'play' && editorGrabbedEntity) {
+    const ent = editorGrabbedEntity;
+    const bp = ENTITY_BLUEPRINTS[ent.blueprintId || 'jester'];
+    editorGrabbedEntity = null;
+    if (bp) {
+      if (typeof checkPerchSnap === 'function' && checkPerchSnap(ent, bp)) {
+        // snapped to perch
+      } else if (typeof pointerUpEntity === 'function') {
+        pointerUpEntity(ent, bp, state.pointer.wx, state.pointer.wy);
+      }
+    }
+    if (typeof saveEntitiesState === 'function') saveEntitiesState();
+  }
+
   if (state.tool === 'grid_vertices' && state.marquee) {
     const m = state.marquee;
     const minX = Math.min(m.x1, m.x2), maxX = Math.max(m.x1, m.x2);
@@ -635,6 +708,18 @@ window.addEventListener('keydown', (e) => {
   if ((e.ctrlKey || e.metaKey) && k === 'z') { e.preventDefault(); if (e.shiftKey) redo(); else undo(); return; }
   if ((e.ctrlKey || e.metaKey) && k === 'y') { e.preventDefault(); redo(); return; }
   if (k === 't' && !e.ctrlKey && !e.metaKey) { e.preventDefault(); setTool(state.tool === 'play' ? 'pan' : 'play'); return; }
+
+  // Playtest-only hotkeys: Q/E 8-angle rotation & C 4-corner calibration
+  if (state.tool === 'play' && !e.ctrlKey && !e.metaKey) {
+    if (k === 'q' && typeof rotateViewAngle === 'function') { rotateViewAngle(-1); return; }
+    if (k === 'e' && typeof rotateViewAngle === 'function') { rotateViewAngle(1); return; }
+    if (k === 'c' && typeof viewCalib !== 'undefined') {
+      viewCalib.active = !viewCalib.active;
+      viewCalib.draftPts = [];
+      showToast(viewCalib.active ? 'Click 4 floor corners (NW, NE, SE, SW)' : 'Calibration cancelled');
+      return;
+    }
+  }
 
   if (state.tool !== 'play' && !e.ctrlKey && !e.metaKey) {
     if (k === 'w') { setTool('tile_walk'); return; }
@@ -868,6 +953,7 @@ document.getElementById('btn-export-json').addEventListener('click', () => {
       runSpeed: state.player.runSpeed,
       moveMode: state.player.moveMode
     },
+    blueprints: typeof ENTITY_BLUEPRINTS !== 'undefined' ? ENTITY_BLUEPRINTS : undefined,
     animations: serializeAnimations(),
     vertexOffsets: Array.from(state.vertexOffsets.entries()).map(([k, v]) => ({ key: k, dx: v.dx, dy: v.dy })),
     images: state.images.map(i => ({ id: i.id, name: i.name, x: i.x, y: i.y, scale: i.scale, opacity: i.opacity, visible: i.visible, src: i.src })),
@@ -893,6 +979,10 @@ document.getElementById('input-import-json').addEventListener('change', e => {
       if (d.grid) Object.assign(state.grid, d.grid);
       if (d.gameCam) Object.assign(state.gameCam, d.gameCam);
       if (d.spawn) { state.spawn = { ...d.spawn }; syncSpawnUI(); }
+      if (d.blueprints && typeof ENTITY_BLUEPRINTS !== 'undefined') {
+        Object.assign(ENTITY_BLUEPRINTS, d.blueprints);
+        if (typeof renderBlueprintPanel === 'function') renderBlueprintPanel();
+      }
       if (d.playerSpeeds) {
         state.player.walkSpeed = d.playerSpeeds.walkSpeed ?? state.player.walkSpeed;
         state.player.runSpeed = d.playerSpeeds.runSpeed ?? state.player.runSpeed;
@@ -943,6 +1033,7 @@ window.addEventListener('load', () => {
   syncGridUI();
   syncSpawnUI();
   wireAnimationUI();
+  if (typeof wireBlueprintEditorUI === 'function') wireBlueprintEditorUI();
   renderAnimStrip();
   updateStats();
   const saved = localStorage.getItem(AUTOSAVE_KEY);
@@ -951,261 +1042,39 @@ window.addEventListener('load', () => {
   }
   pushHistory();
   requestAnimationFrame(loop);
-});
 
 
-
-
-//ovo add to app.js
-updateEntityBlueprint(state.player, activeBlueprint, dt);
-// pointerdown
-pointerDownEntity(state.player, activeBlueprint, wx, wy);
-// pointermove:
-pointerMoveEntity(state.player, activeBlueprint, wx, wy, dt);
-// pointerup:
-pointerUpEntity(state.player, activeBlueprint, wx, wy);
-
-
-// blueprints.js — Data-driven Hitboxes, States & Rules for entities
-
-const ENTITY_BLUEPRINTS = {
-  jester: {
-    entityId: 'jester',
-    hitboxes: {
-      head:        { x: -12, y: -56, w: 24, h: 16 },
-      body:        { x: -14, y: -40, w: 28, h: 30 },
-      wrist_left:  { x: -24, y: -32, w: 12, h: 16 },
-      wrist_right: { x:  12, y: -32, w: 12, h: 16 }
-    },
-    states: {
-      idle:        { anim: 'idle',        physics: 'grounded' },
-      walk:        { anim: 'walk',        physics: 'grounded' },
-      wristDrag:   { anim: 'wristDrag',   physics: 'held_wrist', params: { liftThreshold: 18, moveDeadzone: 35 } },
-      suspend: {
-        anim: 'suspend',
-        physics: 'held_air',
-        params: {
-          moveDeadzone: 35,
-          stopSettleDelay: 0.14,
-          floorSlamSpeed: 260,
-          dirAnims: {
-            up: 'dragUp',
-            down: 'dragDown',
-            left: 'dragLeft',
-            right: 'dragRight',
-            downLeft: 'dragDownLeft',
-            downRight: 'dragDownRight',
-            settle: 'suspendSettle',
-            idle: 'suspend'
-          }
-        }
-      },
-      letGo:       { anim: 'letGo',       physics: 'ballistic', params: { gravity: 680, bounce: 0.15, friction: 0.85 } },
-      throw:       { anim: 'throw',       physics: 'ballistic', params: { gravity: 680, bounce: 0.35, friction: 0.82 } },
-      faceFlat:    { anim: 'faceFlat',    physics: 'grounded',  onFinish: 'idle' },
-      floorSettle: { anim: 'floorSettle', physics: 'grounded',  onFinish: 'idle' },
-      perched:     { anim: 'suspend',     physics: 'perched' }
-    },
-    rules: [
-      { from: '*',         on: 'pointerdown', part: 'wrist_left',  to: 'wristDrag' },
-      { from: '*',         on: 'pointerdown', part: 'wrist_right', to: 'wristDrag' },
-      { from: '*',         on: 'pointerdown', part: 'body',        to: 'suspend' },
-      { from: '*',         on: 'pointerdown', part: 'head',        to: 'suspend' },
-      { from: 'wristDrag', on: 'lift_above',  value: 18,           to: 'suspend' },
-      { from: 'wristDrag', on: 'pointerup',                        to: 'throw',    impulse: 'cursor' },
-      { from: 'suspend',   on: 'slam_floor',                       to: 'faceFlat' },
-      { from: 'suspend',   on: 'pointerup',   maxSpeed: 479,       to: 'letGo' },
-      { from: 'suspend',   on: 'pointerup',   minSpeed: 480,       to: 'throw',    impulse: 'cursor' },
-      { from: 'letGo',     on: 'hit_floor',                        to: 'floorSettle' },
-      { from: 'throw',     on: 'hit_floor',                        to: 'faceFlat' },
-      { from: '*',         on: 'perch_snap',                       to: 'perched' }
-    ]
-  },
-
-  ball: {
-    entityId: 'ball',
-    hitboxes: {
-      body: { x: -10, y: -18, w: 20, h: 20 }
-    },
-    states: {
-      idle:   { anim: 'idle',   physics: 'ballistic', params: { gravity: 680, bounce: 0.72, friction: 0.88 } },
-      grabbed:{ anim: 'idle',   physics: 'held_air',  params: { moveDeadzone: 15, floorSlamSpeed: 9999, dirAnims: {} } },
-      thrown: { anim: 'idle',   physics: 'ballistic', params: { gravity: 680, bounce: 0.72, friction: 0.88 } }
-    },
-    rules: [
-      { from: '*',       on: 'pointerdown', part: 'body', to: 'grabbed' },
-      { from: 'grabbed', on: 'pointerup',                 to: 'thrown', impulse: 'cursor' }
-    ]
-  }
+  const angleLbl = document.getElementById('cam-angle-label');
+const updateAngleLbl = () => {
+  if (!angleLbl || typeof COMPASS_DIRS === 'undefined') return;
+  const a = state.viewAngle || 0;
+  angleLbl.textContent = `${a * 45}° (${COMPASS_DIRS[a]})`;
 };
 
-
-
-// entities.js — Entity Manager, Persistent Save, Perch Zones & 2.5D Rendering
-
-const SAVE_KEY = 'isocraft_runtime_save_v1';
-
-function ensureEntitiesState() {
-  if (!Array.isArray(state.entities)) state.entities = [];
-  if (!Array.isArray(state.perchZones)) state.perchZones = [];
-  if (state.viewAngle == null) state.viewAngle = 0; // 0..7 snap rotation
-}
-
-function createEntity(opts) {
-  ensureEntitiesState();
-  return {
-    id: opts.id || `ent_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`,
-    type: opts.type || 'ball',
-    blueprintId: opts.blueprintId || opts.type || 'ball',
-    x: opts.x ?? 0,
-    y: opts.y ?? 0,
-    z: opts.z ?? 0,
-    tx: opts.tx ?? 0,
-    ty: opts.ty ?? 0,
-    vx: 0, vy: 0, vz: 0,
-    radius: opts.radius ?? 10,
-    dir: opts.dir || 'S',
-    state: opts.state || 'idle',
-    animState: opts.animState || 'idle',
-    animTime: 0,
-    physicsMode: opts.physicsMode || 'grounded',
-    squashX: 1, squashY: 1,
-    perchedOn: opts.perchedOn || null,
-    perchTimer: opts.perchTimer || 0,
-    color: opts.color || '#f59e0b'
-  };
-}
-
-function saveEntitiesState() {
-  ensureEntitiesState();
-  const payload = {
-    viewAngle: state.viewAngle || 0,
-    entities: state.entities.map(e => ({
-      id: e.id, type: e.type, blueprintId: e.blueprintId,
-      x: e.x, y: e.y, z: e.z, tx: e.tx, ty: e.ty,
-      vx: e.vx, vy: e.vy, vz: e.vz,
-      dir: e.dir, state: e.state, animState: e.animState,
-      physicsMode: e.physicsMode, perchedOn: e.perchedOn, perchTimer: e.perchTimer,
-      color: e.color, radius: e.radius
-    }))
-  };
-  try { localStorage.setItem(SAVE_KEY, JSON.stringify(payload)); } catch (err) {}
-}
-
-function loadEntitiesState() {
-  ensureEntitiesState();
-  try {
-    const raw = localStorage.getItem(SAVE_KEY);
-    if (!raw) return false;
-    const data = JSON.parse(raw);
-    if (typeof data.viewAngle === 'number') state.viewAngle = data.viewAngle;
-    if (Array.isArray(data.entities) && data.entities.length > 0) {
-      state.entities = data.entities.map(e => ({
-        ...createEntity(e),
-        ...e,
-        squashX: 1,
-        squashY: 1,
-        animTime: 0
-      }));
-      return true;
-    }
-  } catch (err) {}
-  return false;
-}
-
-// Check if an entity released in mid-air should snap onto a perch zone (e.g. chandelier)
-function checkPerchSnap(ent, blueprint) {
-  for (const pz of (state.perchZones || [])) {
-    const dist = Math.hypot(ent.x - pz.x, (ent.y - ent.z) - (pz.y - pz.z));
-    if (dist <= (pz.radius || 32)) {
-      ent.x = pz.x;
-      ent.y = pz.y;
-      ent.z = pz.z;
-      ent.perchedOn = pz.id;
-      triggerEntityEvent(ent, blueprint, 'perch_snap', { zone: pz.id });
-      return true;
-    }
-  }
-  return false;
-}
-
-function updateAllEntities(dt) {
-  ensureEntitiesState();
-  for (const ent of state.entities) {
-    ent.animTime = (ent.animTime || 0) + dt;
-    const bp = ENTITY_BLUEPRINTS[ent.blueprintId];
-    if (bp) updateEntityBlueprint(ent, bp, dt);
-  }
-}
-
-function drawEntityShadow(c, ent) {
-  const z = Math.max(0, ent.z || 0);
-  const scale = Math.max(0.3, 1 - z / 180);
-  const alpha = Math.max(0.15, 0.45 - z / 250);
-  const rx = (ent.radius || 12) * 1.15 * scale;
-  const ry = Math.max(3, rx * 0.45);
-  c.save();
-  c.fillStyle = `rgba(0, 0, 0, ${alpha.toFixed(3)})`;
-  c.beginPath();
-  c.ellipse(Math.round(ent.x), Math.round(ent.y), rx, ry, 0, 0, Math.PI * 2);
-  c.fill();
-  c.restore();
-}
-
-function drawEntitiesYSorted(c) {
-  ensureEntitiesState();
-  const sorted = [...state.entities].sort((a, b) => a.y - b.y);
-  for (const ent of sorted) {
-    drawEntityShadow(c, ent);
-
-    const drawX = Math.round(ent.x);
-    const drawY = Math.round(ent.y - (ent.z || 0));
-
-    c.save();
-    c.translate(drawX, drawY);
-    c.scale(ent.squashX || 1, ent.squashY || 1);
-
-    if (ent.type === 'jester') {
-      // Reuse active animation sprite if loaded, else draw placeholder
-      const oldAnim = state.player.animState;
-      const oldTime = state.player.animTime;
-      const oldDir = state.player.dir;
-      state.player.animState = ent.animState || 'idle';
-      state.player.animTime = ent.animTime || 0;
-      state.player.dir = ent.dir || 'S';
-
-      const img = (typeof getActivePlayerSprite === 'function') ? getActivePlayerSprite() : null;
-      const flip = state.player._dirMirrored ? -1 : 1;
-
-      state.player.animState = oldAnim;
-      state.player.animTime = oldTime;
-      state.player.dir = oldDir;
-
-      if (img && img.complete) {
-        c.scale(flip, 1);
-        const s = state.player.scale || 1;
-        const w = Math.round(img.width * s);
-        const h = Math.round(img.height * s);
-        c.drawImage(img, Math.round(-w / 2), -h, w, h);
-      } else {
-        c.fillStyle = '#eab308';
-        c.fillRect(-12, -40, 24, 40);
-        c.fillStyle = '#1e293b';
-        c.fillRect(-6, -34, 4, 4);
-        c.fillRect(2, -34, 4, 4);
-      }
-    } else {
-      // Default bouncing ball sprite
-      const r = ent.radius || 10;
-      c.fillStyle = ent.color || '#f59e0b';
-      c.beginPath();
-      c.arc(0, -r, r, 0, Math.PI * 2);
-      c.fill();
-      c.fillStyle = 'rgba(255,255,255,0.45)';
-      c.beginPath();
-      c.arc(-r * 0.3, -r * 1.3, r * 0.28, 0, Math.PI * 2);
-      c.fill();
-    }
-    c.restore();
-  }
-}
+document.getElementById('btn-cam-rot-left')?.addEventListener('click', () => {
+  if (typeof rotateViewAngle === 'function') rotateViewAngle(-1);
+  updateAngleLbl();
+});
+document.getElementById('btn-cam-rot-right')?.addEventListener('click', () => {
+  if (typeof rotateViewAngle === 'function') rotateViewAngle(1);
+  updateAngleLbl();
+});
+document.getElementById('btn-cam-calibrate')?.addEventListener('click', () => {
+  if (typeof viewCalib === 'undefined') return;
+  viewCalib.active = !viewCalib.active;
+  viewCalib.draftPts = [];
+  showToast(viewCalib.active ? 'Click 4 floor corners (NW, NE, SE, SW)' : 'Calibration cancelled');
+});
+document.getElementById('btn-play-spawn-ball')?.addEventListener('click', () => {
+  if (typeof createEntity !== 'function') return;
+  state.entities.push(createEntity({
+    type: 'ball', blueprintId: 'ball',
+    x: state.player.x + (Math.random() - 0.5) * 60,
+    y: state.player.y + 10, z: 70, radius: 10,
+    color: `hsl(${Math.floor(Math.random() * 360)}, 80%, 58%)`
+  }));
+  if (typeof saveEntitiesState === 'function') saveEntitiesState();
+  showToast('Spawned new ball!');
+});
+updateAngleLbl();
+});

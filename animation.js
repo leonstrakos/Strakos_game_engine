@@ -23,6 +23,25 @@ function getAnimFps(anim, dir = 'ALL') {
   return Math.max(1, anim.fps || 6);
 }
 
+
+function ensureAnimState(st) {
+  if (!st) return null;
+  if (!state.animations[st]) {
+    state.animations[st] = {
+      fps: 6,
+      dirFps: {},
+      easing: 'linear',
+      loopMode: 'loop',
+      easeStart: null,
+      easeEnd: null,
+      frames: [],
+      directions: { N: [], NE: [], E: [], SE: [], S: [], SW: [], W: [], NW: [] }
+    };
+  }
+  return state.animations[st];
+}
+
+
 // Map movement vector (dx, dy) to one of 8 compass directions
 function vectorToDir8(dx, dy) {
   if (Math.abs(dx) < 1e-4 && Math.abs(dy) < 1e-4) return state.player.dir || 'S';
@@ -246,11 +265,13 @@ function renderAnimPreviewCanvas(img) {
   const pctx = pc.getContext('2d');
   pctx.clearRect(0, 0, pc.width, pc.height);
   pctx.imageSmoothingEnabled = false;
-  if (!img || !img.complete) return;
-  const scale = Math.min(pc.width / img.width, pc.height / img.height);
-  const dw = img.width * scale;
-  const dh = img.height * scale;
-  pctx.drawImage(img, Math.round((pc.width - dw) / 2), Math.round((pc.height - dh) / 2), Math.round(dw), Math.round(dh));
+  if (img && img.complete) {
+    const scale = Math.min(pc.width / img.width, pc.height / img.height);
+    const dw = img.width * scale;
+    const dh = img.height * scale;
+    pctx.drawImage(img, Math.round((pc.width - dw) / 2), Math.round((pc.height - dh) / 2), Math.round(dw), Math.round(dh));
+  }
+  if (typeof drawHitboxesOnPreview === 'function') drawHitboxesOnPreview();
 }
 
 function updateAnimPreview(dt) {
@@ -399,6 +420,7 @@ function wireAnimationUI() {
   if (stateSel) {
     stateSel.addEventListener('change', e => {
       state.selectedAnimState = e.target.value;
+      ensureAnimState(state.selectedAnimState);
       animPreview.progress = 0;
       animPreview.currentFrameIdx = 0;
       renderAnimStrip();
@@ -546,7 +568,8 @@ function wireAnimationUI() {
       const files = Array.from(e.target.files).sort((a, b) => a.name.localeCompare(b.name));
       const st = state.selectedAnimState;
       const dir = state.selectedAnimDir || 'ALL';
-      const targetList = getAnimFrames(state.animations[st], dir);
+      const anim = ensureAnimState(st); // <-- added this
+      const targetList = getAnimFrames(anim, dir); // <-- use anim instead of state.animations[st]
       files.forEach(file => {
         const reader = new FileReader();
         reader.onload = ev => {

@@ -89,11 +89,38 @@ canvas {
 }
 
 /* Sidebar */
-aside {
-  width: 335px; background: var(--bg-panel); border-left: 1px solid var(--border);
-  display: flex; flex-direction: column; flex-shrink: 0; overflow-y: auto; z-index: 10;
+
+
+
+#main-layout, .workspace, .app-body { /* whichever wrapper holds viewport + sidebar */
+  display: flex;
+  flex-direction: row;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
 }
-aside.hidden { display: none; }
+
+#sidebar, aside {
+  display: flex;
+  flex-direction: column;
+  width: 320px;
+  min-width: 240px;
+  max-width: 680px;
+  height: 100%;
+  background: var(--bg-panel);
+  border-left: 1px solid var(--border);
+  flex-shrink: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  z-index: 10;
+}
+#sidebar.hidden, aside.hidden { display: none; }
+#sidebar > *, aside > * {
+  flex-shrink: 0;
+  width: 100%;
+}
+
+
 .section { border-bottom: 1px solid var(--border); padding: 10px 12px; display: flex; flex-direction: column; gap: 8px; }
 .section-title {
   display: flex; align-items: center; justify-content: space-between;
@@ -140,7 +167,7 @@ input[type="range"] { width: 100%; accent-color: var(--accent); cursor: pointer;
   border-radius: 6px; padding: 6px;
 }
 #anim-preview-canvas {
-  width: 64px; height: 64px; flex-shrink: 0;
+  width: 256px; height: 256px; flex-shrink: 0;
   background: repeating-conic-gradient(#1f2430 0% 25%, #161922 0% 50%) 50% / 12px 12px;
   border: 1px solid var(--border); border-radius: 4px;
   image-rendering: pixelated;

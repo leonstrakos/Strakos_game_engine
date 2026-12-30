@@ -77,26 +77,39 @@
 
       <div id="play-bar" class="overlay">
         <span style="color:#6ee7b7;font-weight:700">● Playtest</span>
-        <span style="color:var(--text-muted)">WASD / Arrows or Click-to-Move</span>
+        <span style="color:var(--text-muted)">WASD / Arrows • Drag Jester/Balls</span>
+        <button class="btn btn-primary" id="btn-play-spawn-ball" style="padding:3px 8px">+ Ball</button>
         <label class="chk"><input type="checkbox" id="chk-cam-follow" checked />Follow</label>
         <button class="btn btn-solid" id="btn-respawn" style="padding:3px 8px">Respawn</button>
         <button class="btn btn-solid" id="btn-exit-play" style="padding:3px 8px">Exit (T)</button>
+      </div>
+
+      <!-- DEDICATED CAMERA & 4-CORNER CALIBRATION BAR -->
+      <div id="camera-bar" class="overlay" style="display:flex;top:48px;left:12px;gap:6px;align-items:center;padding:5px 8px;background:rgba(15,23,42,0.88);border:1px solid #334155;border-radius:8px;font-size:11px;">
+        <span style="color:#94a3b8;font-weight:600;">CAM</span>
+        <button class="btn btn-solid" id="btn-cam-rot-left" style="padding:2px 7px" title="Rotate -45° (Q)">↶ Q</button>
+        <span id="cam-angle-label" class="mono" style="min-width:58px;text-align:center;color:#7dd3fc;">0° (N)</span>
+        <button class="btn btn-solid" id="btn-cam-rot-right" style="padding:2px 7px" title="Rotate +45° (E)">↷ E</button>
+        <div class="sep"></div>
+        <button class="btn btn-solid" id="btn-cam-calibrate" style="padding:2px 7px" title="Click 4 floor corners: NW, NE, SE, SW (C)">📐 Calibrate (C)</button>
       </div>
 
       <details id="quick-guide" class="overlay">
         <summary>❓ Quick Guide & Shortcuts</summary>
         <div class="guide-body">
           • <b>Shortcuts (Edit Mode):</b> <b>W</b>=Walk, <b>S</b>=Block, <b>E</b>=Erase Tile, <b>T</b>=Toggle Test/Play.<br/>
+          • <b>Playtest Controls:</b> <b>Drag</b> Jester/Balls, <b>Q/E</b>=Rotate 8 Angles, <b>C</b>=4-Corner Floor Calibration.<br/>
           • <b>Spawn:</b> Pick 📍 Spawn and click a safe floor tile so you don't spawn inside a wall.<br/>
           • <b>Erase Wall:</b> Pick 🧨 Erase Wall and click/drag near any orange wall or red obstacle.<br/>
           • <b>Camera Preview:</b> Pick 🎥 Camera to see the exact in-game screen box & drag it around.<br/>
-          • <b>Animations:</b> Load PNG frames per state, pick <b>Easing</b> (linear, easeIn, easeOut, easeInOut, bounceOut) & <b>Loop Mode</b> (loop, pingpong, once), and scrub/preview live.<br/>
+          • <b>Animations:</b> Load PNG frames per state, pick <b>Easing</b> & <b>Loop Mode</b>, and scrub/preview live.<br/>
           • <b>Pan / Zoom:</b> Middle-drag or Space+Drag; Mouse wheel zooms on cursor.
         </div>
       </details>
     </main>
 
-    <!-- INSPECTOR SIDEBAR -->
+<!-- INSPECTOR SIDEBAR -->
+    <div id="sidebar-resizer" style="width:5px;cursor:col-resize;background:#1e293b;border-left:1px solid #334155;border-right:1px solid #0f172a;flex-shrink:0;" title="Drag to resize sidebar"></div>
     <aside id="sidebar" class="scroll-thin">
 
       <!-- 1. LAYERS -->
@@ -208,27 +221,24 @@
         </div>
       </div>
 
-
-      <!-- 5. BLUEPRINT I MASK -->
-            <div id="blueprint-panel" style="padding:8px;border-top:1px solid #334155;font-size:11px;">
-        <div style="display:flex;gap:6px;align-items:center;margin-bottom:6px;">
+      <!-- 5. BLUEPRINT & HITBOXES -->
+      <div id="blueprint-panel" style="padding:8px;border-top:1px solid #334155;font-size:11px;">
+        <div style="display:flex;gap:6px;align-items:center;margin-bottom:6px;flex-wrap:wrap;">
           <select id="bp-entity-select"></select>
-          <button id="btn-bp-draw-hitbox">Draw Hitbox</button>
-          <button id="btn-bp-export">Export BP</button>
-          <label style="cursor:pointer;border:1px solid #334155;padding:2px 6px;border-radius:4px;">
+          <button id="btn-bp-toggle-hitboxes" class="btn btn-solid" style="padding:2px 6px;font-size:10px;">👁️ Hitboxes</button>
+          <button id="btn-bp-draw-hitbox" class="btn btn-solid" style="padding:2px 6px;font-size:10px;">Draw Hitbox</button>
+          <button id="btn-bp-export" class="btn btn-solid" style="padding:2px 6px;font-size:10px;">Export BP</button>
+          <label class="btn btn-solid" style="cursor:pointer;padding:2px 6px;font-size:10px;">
             Import BP<input id="input-bp-import" type="file" accept=".json" style="display:none;" />
           </label>
         </div>
-
         <div id="bp-hitbox-list" style="margin-bottom:6px;color:#94a3b8;"></div>
-
         <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px;">
           <strong>Rules</strong>
-          <button id="btn-bp-add-rule">+ Add Rule</button>
+          <button id="btn-bp-add-rule" class="btn btn-solid" style="padding:2px 6px;font-size:10px;">+ Add Rule</button>
         </div>
         <div id="bp-rules-list" style="display:flex;flex-direction:column;gap:4px;"></div>
       </div>
-
 
       <!-- 6. Y-SORT ZONES -->
       <div class="section">
@@ -262,7 +272,6 @@
           <button class="btn btn-solid" id="btn-respawn-side" style="justify-content:center">Respawn Player</button>
         </div>
 
-        <!-- Animation State & Easing Editor -->
         <div class="anim-panel">
           <div class="section-title" style="color:#c4b5fd">
             <span>Animation States & Easing</span>
@@ -271,31 +280,26 @@
             </label>
           </div>
           <div class="grid-2">
-            <label class="field">State
-              <select id="anim-state-select">
-                <option value="idle">idle</option>
-                <option value="walk">walk</option>
-                <option value="action">action</option>
-              </select>
+          <label class="field">State (Auto-synced from Blueprints)
+              <select id="anim-state-select"></select>
             </label>
             <label class="field">FPS
               <input type="number" id="anim-fps" value="6" min="1" max="60" step="1" />
             </label>
           </div>
-              <label class="field">Direction (8-Way)
-      <select id="anim-dir-select">
-        <option value="ALL">ALL (Default / Fallback)</option>
-        <option value="N">N (North / Up)</option>
-        <option value="NE">NE (North-East)</option>
-        <option value="E">E (East / Right)</option>
-        <option value="SE">SE (South-East)</option>
-        <option value="S">S (South / Down)</option>
-        <option value="SW">SW (South-West)</option>
-        <option value="W">W (West / Left)</option>
-        <option value="NW">NW (North-West)</option>
-      </select>
-    </label>
-
+          <label class="field">Direction (8-Way)
+            <select id="anim-dir-select">
+              <option value="ALL">ALL (Default / Fallback)</option>
+              <option value="N">N (North / Up)</option>
+              <option value="NE">NE (North-East)</option>
+              <option value="E">E (East / Right)</option>
+              <option value="SE">SE (South-East)</option>
+              <option value="S">S (South / Down)</option>
+              <option value="SW">SW (South-West)</option>
+              <option value="W">W (West / Left)</option>
+              <option value="NW">NW (North-West)</option>
+            </select>
+          </label>
           <div class="grid-2">
             <label class="field">Easing Curve
               <select id="anim-easing">
@@ -315,7 +319,6 @@
               </select>
             </label>
           </div>
-                    <!-- Easing Frame Range -->
           <div class="grid-2">
             <label class="field">Ease Start Frame
               <input type="number" id="anim-ease-start" value="1" min="1" step="1" />
@@ -324,8 +327,6 @@
               <input type="number" id="anim-ease-end" value="1" min="1" step="1" />
             </label>
           </div>
-
-          <!-- Nearest-Neighbor Frame Upscaler -->
           <div class="row" style="gap:4px; align-items:flex-end;">
             <label class="field" style="flex:1;">Upscale (Nearest Neighbor)
               <select id="anim-upscale-factor">
@@ -339,9 +340,8 @@
             <button class="btn btn-solid" id="btn-anim-upscale" title="Upscale all frames in current state using nearest-neighbor">⬆ Upscale All</button>
           </div>
 
-          <!-- Mini Preview & Playback Controls -->
           <div class="anim-preview-row">
-            <canvas id="anim-preview-canvas" width="64" height="64"></canvas>
+            <canvas id="anim-preview-canvas" width="256" height="256"></canvas>
             <div style="flex:1;display:flex;flex-direction:column;gap:4px;">
               <div class="row" style="gap:3px">
                 <button class="btn btn-solid" id="btn-anim-prev" title="Previous Frame" style="padding:3px 6px">⏮</button>
@@ -389,17 +389,18 @@
 
 <div id="toast">Ready</div>
 
-<!-- Modular Scripts -->
+<!-- Modular Scripts (shared with game.html!) -->
 <script src="state.js"></script>
+<script src="geometry.js"></script>
 <script src="animation.js"></script>
+<script src="renderer.js"></script>
 <script src="physics-modes.js"></script>
 <script src="rules.js"></script>
 <script src="blueprints.js"></script>
+<script src="blueprint-editor.js"></script>
 <script src="entities.js"></script>
 <script src="grid-calibration.js"></script>
 <script src="app.js"></script>
 
-
 </body>
 </html>
-
