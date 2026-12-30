@@ -333,6 +333,18 @@
               </label>
             </div>
             <div class="grid-2">
+              <label class="field">Offset X (px)
+                <input type="number" id="anim-offset-x" value="0" step="1" />
+              </label>
+              <label class="field">Offset Y (px)
+                <input type="number" id="anim-offset-y" value="0" step="1" />
+              </label>
+            </div>
+            <div class="row" style="justify-content:space-between;align-items:center;gap:6px;">
+              <span id="anim-offset-status" class="mono" style="font-size:10px;color:#94a3b8;">Saved: 0, 0</span>
+              <button class="btn btn-primary" id="btn-anim-offset-apply" type="button" style="padding:2px 8px;font-size:10px;">Apply Offset</button>
+            </div>
+            <div class="grid-2">
               <label class="field">Ease Start Frame
                 <input type="number" id="anim-ease-start" value="1" min="1" step="1" />
               </label>

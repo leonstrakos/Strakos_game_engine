@@ -175,11 +175,13 @@ function getActivePlayerSprite() {
       state.player._dirMirrored = !!mirrored;
       state.player._flipX = mirrored ? -1 : 1;
       state.player.facing = mirrored ? -1 : 1;
+      state.player._drawnAnim = anim;
       return sampleAnimationFrame(anim, state.player.animTime, frames, getAnimFps(anim, usedDir)).img;
     }
   }
   state.player._dirMirrored = false;
   state.player._flipX = 1;
+  state.player._drawnAnim = null;
   return state.player.sprite;
 }
 
@@ -191,6 +193,8 @@ function serializeAnimations() {
       dirs[d] = (v.directions && v.directions[d] ? v.directions[d] : []).map(f => f.src);
     }
     out[k] = {
+      offsetX: v.offsetX || 0,
+      offsetY: v.offsetY || 0,
       fps: v.fps,
       dirFps: { ...(v.dirFps || {}) },
       easing: v.easing || 'linear',
@@ -608,3 +612,50 @@ function wireAnimationUI() {
     });
   }
 }
+
+// --- Per-Animation Sprite Offset X / Y ---
+(function wireAnimOffsets() {
+  function getCurStateName() {
+    const sel = document.getElementById('anim-state-select');
+    return sel?.value || state?.selectedAnimState || 'idle';
+  }
+  function updateStatus(name, oxVal, oyVal, saved) {
+    const st = document.getElementById('anim-offset-status');
+    if (st) {
+      st.textContent = (saved ? 'Saved ' : '') + name + ': X=' + oxVal + ', Y=' + oyVal;
+      st.style.color = saved ? '#6ee7b7' : '#94a3b8';
+    }
+  }
+  function syncOffsetInputs() {
+    const ox = document.getElementById('anim-offset-x');
+    const oy = document.getElementById('anim-offset-y');
+    if (!ox || !oy || !state?.animations) return;
+    const name = getCurStateName();
+    const a = state.animations[name];
+    const xVal = (a && typeof a.offsetX === 'number') ? a.offsetX : 0;
+    const yVal = (a && typeof a.offsetY === 'number') ? a.offsetY : 0;
+    ox.value = xVal;
+    oy.value = yVal;
+    updateStatus(name, xVal, yVal, false);
+  }
+  function applyOffsetInputs() {
+    const ox = document.getElementById('anim-offset-x');
+    const oy = document.getElementById('anim-offset-y');
+    if (!ox || !oy || !state?.animations) return;
+    const name = getCurStateName();
+    const a = state.animations[name] || (state.animations[name] = { frames: [] });
+    a.offsetX = Number(ox.value) || 0;
+    a.offsetY = Number(oy.value) || 0;
+    updateStatus(name, a.offsetX, a.offsetY, true);
+    if (typeof showToast === 'function') showToast('Offset saved for ' + name + ': ' + a.offsetX + ', ' + a.offsetY);
+    if (typeof redrawPreviewNow === 'function') redrawPreviewNow();
+    if (typeof render === 'function') render();
+  }
+  function init() {
+    document.getElementById('anim-state-select')?.addEventListener('change', syncOffsetInputs);
+    document.getElementById('btn-anim-offset-apply')?.addEventListener('click', applyOffsetInputs);
+    syncOffsetInputs();
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);
+  else init();
+})();

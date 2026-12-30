@@ -1,7 +1,7 @@
 {
   "version": "3.0",
   "engine": "IsoCraft",
-  "exportedAt": "2026-12-30T19:13:03.180Z",
+  "exportedAt": "2026-12-30T19:29:53.360Z",
   "grid": {
     "visible": true,
     "opacity": 1,
@@ -196,6 +196,15 @@
           "to": "suspend_stop",
           "_gx": 403,
           "_gy": 43
+        },
+        {
+          "name": "SWITCH - drop stop to Suspened",
+          "color": "#6366f1",
+          "group": "BULLYING",
+          "from": "suspend_stop",
+          "on": "switch",
+          "to": "suspend",
+          "keepAnim": true
         }
       ]
     },

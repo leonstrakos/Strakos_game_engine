@@ -257,7 +257,7 @@ function renderBlueprintPanel() {
   const states = ['*', ...Object.keys(bp.states || {})];
   const parts = ['', ...Object.keys(bp.hitboxes || {})];
   const events = [
-    'pointerdown', 'pointerup', 'click', 'double_click',
+    'switch', 'pointerdown', 'pointerup', 'click', 'double_click',
     'drag', 'drag_start', 'drag_stop', 'stop', 'hold_still',
     'drag_up', 'drag_down', 'drag_left', 'drag_right',
     'drag_up_left', 'drag_up_right', 'drag_down_left', 'drag_down_right',
@@ -335,6 +335,7 @@ function renderBlueprintPanel() {
           style="width:13px;height:13px;border-radius:50%;background:${c};border:${c === nodeColor ? '2px solid #ffffff' : '1px solid #1e293b'};cursor:pointer;padding:0;"></button>`
       ).join('');
 
+      const keepAnimChecked = r.keepAnim ? 'checked' : '';
       node.innerHTML = `
         <div style="display:flex;align-items:center;gap:6px;">
           <span title="Drag to reorder" style="cursor:grab;font-size:13px;color:#cbd5e1;">⋮⋮</span>
@@ -379,7 +380,11 @@ function renderBlueprintPanel() {
               ${events.map(ev => `<option value="${ev}" style="background:#000;color:#fff;" ${r.on === ev ? 'selected' : ''}>${ev}</option>`).join('')}
             </select>
           </div>
-          <div style="flex:1;">
+          <label style="display:flex;align-items:center;gap:5px;color:#fde047;font-size:10px;font-weight:700;cursor:pointer;margin-top:2px;">
+          <input type="checkbox" data-f="keepAnim" ${keepAnimChecked} style="width:auto;accent-color:#fde047;" />
+          Keep Anim (switch state silently, no replay)
+        </label>
+        <div style="flex:1;">
             <div style="font-size:9px;color:#e2e8f0;font-weight:700;margin-bottom:2px;">ON PART</div>
             <select data-f="part" style="${selectStyle}">
               ${parts.map(p => `<option value="${p}" style="background:#000;color:#fff;" ${(r.part || '') === p ? 'selected' : ''}>${p || '(any)'}</option>`).join('')}
@@ -405,6 +410,14 @@ function renderBlueprintPanel() {
       if (nameInput) {
         nameInput.addEventListener('input', () => {
           r.name = nameInput.value;
+        });
+      }
+
+      const keepCb = node.querySelector('input[data-f="keepAnim"]');
+      if (keepCb) {
+        keepCb.addEventListener('change', () => {
+          if (keepCb.checked) r.keepAnim = true;
+          else delete r.keepAnim;
         });
       }
 

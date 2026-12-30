@@ -1,0 +1,241 @@
+{
+  "jester": {
+    "hitboxes": {
+      "head": {
+        "x": -12,
+        "y": -48,
+        "w": 24,
+        "h": 16
+      },
+      "body": {
+        "x": -14,
+        "y": -32,
+        "w": 28,
+        "h": 24
+      },
+      "wrist_left": {
+        "x": -22,
+        "y": -28,
+        "w": 10,
+        "h": 12
+      },
+      "wrist_right": {
+        "x": 12,
+        "y": -28,
+        "w": 10,
+        "h": 12
+      },
+      "feet": {
+        "x": -12,
+        "y": -8,
+        "w": 24,
+        "h": 10
+      }
+    },
+    "states": {
+      "idle": {
+        "anim": "idle",
+        "physics": "grounded"
+      },
+      "wristDrag": {
+        "anim": "wristDrag",
+        "physics": "held_wrist",
+        "params": {
+          "liftThreshold": 18,
+          "moveDeadzone": 35
+        }
+      },
+      "suspend": {
+        "anim": "suspend",
+        "physics": "held_air",
+        "params": {
+          "moveDeadzone": 35,
+          "floorSlamSpeed": 260,
+          "stopSettleDelay": 0.14,
+          "dirAnims": {
+            "idle": "suspend",
+            "settle": "suspendSettle",
+            "up": "dragUp",
+            "down": "dragDown",
+            "left": "dragLeft",
+            "right": "dragRight",
+            "downLeft": "dragDownLeft",
+            "downRight": "dragDownRight"
+          }
+        }
+      },
+      "thrown": {
+        "anim": "throw",
+        "physics": "ballistic",
+        "params": {
+          "gravity": 650,
+          "bounce": 0.35,
+          "friction": 0.8,
+          "throwScaleX": 0.45,
+          "throwScaleZ": 0.35
+        }
+      },
+      "letGo": {
+        "anim": "letGo",
+        "physics": "ballistic",
+        "params": {
+          "gravity": 650,
+          "bounce": 0.2,
+          "friction": 0.75,
+          "throwScaleX": 0.25,
+          "throwScaleZ": 0.2
+        }
+      },
+      "faceFlat": {
+        "anim": "faceFlat",
+        "physics": "grounded",
+        "onFinish": "idle"
+      },
+      "floorSettle": {
+        "anim": "floorSettle",
+        "physics": "grounded",
+        "onFinish": "idle"
+      },
+      "perched": {
+        "anim": "idle",
+        "physics": "perched"
+      },
+      "drag_right": {
+        "anim": "drag_right",
+        "physics": "held_air"
+      },
+      "drag_left": {
+        "anim": "drag_left",
+        "physics": "held_air"
+      },
+      "suspend_stop": {
+        "anim": "suspend_stop",
+        "physics": "held_air"
+      }
+    },
+    "rules": [
+      {
+        "group": "BULLYING",
+        "from": "*",
+        "on": "pointerdown",
+        "to": "suspend",
+        "name": "Suspend",
+        "_gx": -72,
+        "_gy": 202
+      },
+      {
+        "name": "DRAG - right",
+        "group": "BULLYING",
+        "from": "suspend",
+        "on": "drag_right",
+        "to": "drag_right",
+        "_gx": 183,
+        "_gy": 456
+      },
+      {
+        "name": "DRAG - left",
+        "group": "BULLYING",
+        "from": "suspend",
+        "on": "drag_left",
+        "to": "drag_left",
+        "_gx": 141,
+        "_gy": 41
+      },
+      {
+        "name": "DRAG STOP - right",
+        "color": "#6366f1",
+        "group": "BULLYING",
+        "from": "drag_right",
+        "on": "drag_stop",
+        "to": "suspend_stop",
+        "_gx": 407,
+        "_gy": 457
+      },
+      {
+        "name": "DRAG STOP - left",
+        "color": "#6366f1",
+        "group": "BULLYING",
+        "from": "drag_left",
+        "on": "drag_stop",
+        "to": "suspend_stop",
+        "_gx": 403,
+        "_gy": 43
+      },
+      {
+        "name": "SWITCH - drop stop to Suspened",
+        "color": "#6366f1",
+        "group": "BULLYING",
+        "from": "suspend_stop",
+        "on": "switch",
+        "to": "suspend",
+        "keepAnim": true
+      }
+    ]
+  },
+  "ball": {
+    "hitboxes": {
+      "body": {
+        "x": -12,
+        "y": -24,
+        "w": 24,
+        "h": 24
+      }
+    },
+    "states": {
+      "idle": {
+        "anim": "idle",
+        "physics": "grounded"
+      },
+      "held": {
+        "anim": "idle",
+        "physics": "held_air",
+        "params": {
+          "moveDeadzone": 20,
+          "floorSlamSpeed": 9999
+        }
+      },
+      "thrown": {
+        "anim": "idle",
+        "physics": "ballistic",
+        "params": {
+          "gravity": 680,
+          "bounce": 0.65,
+          "friction": 0.88,
+          "throwScaleX": 0.55,
+          "throwScaleZ": 0.45
+        }
+      },
+      "perched": {
+        "anim": "idle",
+        "physics": "perched"
+      }
+    },
+    "rules": [
+      {
+        "group": "Physics / Bounce",
+        "from": "*",
+        "on": "pointerdown",
+        "to": "held"
+      },
+      {
+        "group": "Physics / Bounce",
+        "from": "held",
+        "on": "pointerup",
+        "to": "thrown",
+        "impulse": "cursor"
+      },
+      {
+        "group": "Physics / Bounce",
+        "from": "*",
+        "on": "perch_snap",
+        "to": "perched"
+      },
+      {
+        "group": "Physics / Bounce",
+        "from": "thrown",
+        "on": "hit_floor",
+        "to": "idle"
+      }
+    ]
+  }
+}

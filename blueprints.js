@@ -14,25 +14,15 @@ const ENTITY_BLUEPRINTS = {
       wristDrag: {
         anim: 'wristDrag',
         physics: 'held_wrist',
-        params: { liftThreshold: 18, moveDeadzone: 35 }
+        params: { liftThreshold: 18, moveDeadzone: 6 }
       },
       suspend: {
         anim: 'suspend',
         physics: 'held_air',
         params: {
-          moveDeadzone: 35,
+          moveDeadzone: 6,
           floorSlamSpeed: 260,
-          stopSettleDelay: 0.14,
-          dirAnims: {
-            idle: 'suspend',
-            settle: 'suspendSettle',
-            up: 'dragUp',
-            down: 'dragDown',
-            left: 'dragLeft',
-            right: 'dragRight',
-            downLeft: 'dragDownLeft',
-            downRight: 'dragDownRight'
-          }
+          stopSettleDelay: 0.14
         }
       },
       thrown: {

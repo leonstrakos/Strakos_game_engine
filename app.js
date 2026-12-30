@@ -468,6 +468,8 @@ canvas.addEventListener('mousedown', (e) => {
       state.player.animState = 'suspend';
       state.player.animTime = 0;
       state.player._floorY = state.player.y;
+      state.player._grabOffX = px - wx;
+      state.player._grabOffY = py - wy;
       return;
     }
 

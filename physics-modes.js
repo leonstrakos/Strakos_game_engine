@@ -24,6 +24,7 @@ const PHYSICS_MODES = {
       if (dt <= 0) return;
       const dx = wx - ent._lastX;
       const dy = wy - ent._lastY;
+      const __isDownDrag = dy > 5; // Guardrail: require >5px downward movement
       ent._cursorVx = ent._cursorVx * 0.6 + (dx / dt) * 0.4;
       ent._cursorVy = ent._cursorVy * 0.6 + (dy / dt) * 0.4;
       ent._lastX = wx; ent._lastY = wy;
@@ -64,7 +65,7 @@ const PHYSICS_MODES = {
 
       const speed = Math.hypot(ent._cursorVx, ent._cursorVy);
       const deadzone = params.moveDeadzone ?? 35;
-      const anims = params.dirAnims || {};
+      const anims = {}; // dirAnims disabled so only Blueprint rules control drag animations
 
       if (ent.z <= 2 && ent._cursorVy > (params.floorSlamSpeed ?? 260)) {
         triggerEntityEvent(ent, bp, 'slam_floor', {

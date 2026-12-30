@@ -30,8 +30,8 @@ function enterEntityState(entity, blueprint, nextStateName, ctx = {}) {
   }
 
   entity.state = nextStateName;
-  entity.animState = nextDef.anim || nextStateName;
-  entity.animTime = 0;
+  if (!ctx?.keepAnim) { entity.animState = nextDef.anim || nextStateName; }
+  if (!ctx?.keepAnim) { entity.animTime = 0; }
   entity.physicsMode = nextDef.physics || 'grounded';
 
   // Call enter() on new physics mode
@@ -64,7 +64,15 @@ function triggerEntityEvent(entity, blueprint, eventName, ctx = {}) {
     nextCtx.vy = entity._cursorVy;
   }
 
-  return enterEntityState(entity, blueprint, rule.to, nextCtx);
+  nextCtx.keepAnim = !!(rule.keepAnim || blueprint.states?.[rule.to]?.keepAnim);
+  const __ok = enterEntityState(entity, blueprint, rule.to, nextCtx);
+  if (eventName !== 'switch') {
+    const __sw = (blueprint.rules || []).find(r => (r.from === rule.to || r.from === '*') && r.on === 'switch');
+    if (__sw && __sw.to && __sw.to !== rule.to) {
+      enterEntityState(entity, blueprint, __sw.to, { ...nextCtx, keepAnim: !!(__sw.keepAnim || blueprint.states?.[__sw.to]?.keepAnim) });
+    }
+  }
+  return __ok;
 }
 
 // Call once per frame for each blueprint entity

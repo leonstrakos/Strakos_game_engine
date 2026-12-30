@@ -255,7 +255,8 @@ function drawPlayer(c) {
   const activeImg = getActivePlayerSprite();
   if (activeImg && activeImg.complete) {
     c.save();
-    c.translate(Math.round(p.x), Math.round(p.y + Math.sin(p.bob) * 1.5));
+    const __ao = p._drawnAnim || {};
+    c.translate(Math.round(p.x + (__ao.offsetX || 0)), Math.round(p.y + Math.sin(p.bob) * 1.5 + (__ao.offsetY || 0)));
     c.scale(p.scale * p.facing, p.scale);
     c.imageSmoothingEnabled = false;
     c.drawImage(activeImg, -activeImg.width / 2, -activeImg.height);
