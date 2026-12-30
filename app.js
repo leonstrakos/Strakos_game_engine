@@ -1,3 +1,22 @@
+
+// Pointer-stop / hold-still detector (fires even when mouse stops moving while holding)
+window.__dragStopTimer = null;
+window.__lastPointerMoveAt = 0;
+function scheduleDragStopCheck() {
+  if (window.__dragStopTimer) clearTimeout(window.__dragStopTimer);
+  window.__lastPointerMoveAt = performance.now();
+  window.__dragStopTimer = setTimeout(() => {
+    if (typeof state !== 'undefined' && state.tool === 'play' && typeof editorGrabbedEntity !== 'undefined' && editorGrabbedEntity) {
+      const bp = ENTITY_BLUEPRINTS[editorGrabbedEntity.blueprintId || 'jester'];
+      if (bp && typeof triggerEntityEvent === 'function') {
+        triggerEntityEvent(editorGrabbedEntity, bp, 'stop');
+        triggerEntityEvent(editorGrabbedEntity, bp, 'drag_stop');
+        triggerEntityEvent(editorGrabbedEntity, bp, 'hold_still');
+      }
+    }
+  }, (window.bpTriggerParams && window.bpTriggerParams.stopMs) || 120);
+}
+
 // app.js — Main editor loop, pointer/keyboard events, UI wiring, Playtest entity grabbing, and JSON Import/Export
 
 const HINTS = {
@@ -611,6 +630,7 @@ canvas.addEventListener('mousemove', (e) => {
       } else {
         triggerEntityEvent(editorGrabbedEntity, bp, 'drag_stop');
       }
+      scheduleDragStopCheck();
       triggerEntityEvent(editorGrabbedEntity, bp, 'drag');
     }
     return;

@@ -1,3 +1,8 @@
+
+// Customizable pointer triggers & parameters (shared with app.js stop detector)
+window.bpCustomEvents = window.bpCustomEvents || ['stop', 'hold_still'];
+window.bpTriggerParams = window.bpTriggerParams || { stopMs: 120 };
+
 // blueprint-editor.js ? Node-Card Rules (Drag-Reorderable + Full-Card Color Swatches), Dynamic States (+ State), Clean Folders, Dynamic-Scale 256px Hitbox Painter, Anim Sync & Resizable Sidebar
 
 const bpEditor = {
@@ -232,12 +237,33 @@ function renderBlueprintPanel() {
     });
   });
 
+  // Customizable TRIGGERS & STOP parameters bar
+  let trBar = document.getElementById('bp-triggers-bar');
+  if (!trBar) {
+    trBar = document.createElement('div');
+    trBar.id = 'bp-triggers-bar';
+    rList.parentElement.insertBefore(trBar, rList);
+  }
+  trBar.style.cssText = 'display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-bottom:8px;padding:4px 0;background:transparent;border:none;font-size:10px;';
+  const tp = window.bpTriggerParams || { stopMs: 120, speedThresh: 2 };
+  trBar.innerHTML =
+    '<span style="color:#fde047;font-weight:800;letter-spacing:0.4px;">STOP TIMER:</span>' +
+    '<label style="display:inline-flex;align-items:center;gap:4px;color:#cbd5e1;">stopMs <input id="bp-p-stopms" type="number" min="20" max="2000" step="10" value="' + tp.stopMs + '" style="width:58px;padding:2px 5px;font-size:10.5px;" /></label>';
+
+  trBar.querySelector('#bp-p-stopms')?.addEventListener('input', (e) => {
+    window.bpTriggerParams.stopMs = Math.max(20, Number(e.target.value) || 120);
+  });
+
   const states = ['*', ...Object.keys(bp.states || {})];
   const parts = ['', ...Object.keys(bp.hitboxes || {})];
   const events = [
-    'pointerdown', 'drag', 'drag_up', 'drag_down', 'drag_left', 'drag_right',
-    'drag_down_left', 'drag_down_right', 'drag_stop', 'pointerup',
-    'lift_above', 'slam_floor', 'hit_floor', 'perch_snap'
+    'pointerdown', 'pointerup', 'click', 'double_click',
+    'drag', 'drag_start', 'drag_stop', 'stop', 'hold_still',
+    'drag_up', 'drag_down', 'drag_left', 'drag_right',
+    'drag_up_left', 'drag_up_right', 'drag_down_left', 'drag_down_right',
+    'flick_up', 'flick_down', 'flick_left', 'flick_right',
+    'lift_above', 'slam_floor', 'hit_floor', 'perch_snap',
+    'hover', 'hover_out'
   ];
   const defaultFolders = ['BULLYING', 'Movement', 'Physics / Bounce', 'General'];
   const selectStyle = 'width:100%;background:#000000;color:#f8fafc;border:1px solid rgba(148,163,184,0.35);border-radius:6px;padding:3px 6px;font-size:11px;font-weight:600;outline:none;';
@@ -277,6 +303,7 @@ function renderBlueprintPanel() {
         `box-shadow:0 3px 10px ${nodeColor}33;`;
 
       node.addEventListener('dragstart', e => {
+        if (e.target.closest('select, input, button')) { e.preventDefault(); return; }
         _dragRuleIdx = idx;
         node.style.opacity = '0.45';
         e.dataTransfer.effectAllowed = 'move';
@@ -325,7 +352,7 @@ function renderBlueprintPanel() {
         <div style="display:flex;align-items:center;gap:5px;">
           <span style="color:#cbd5e1;font-size:9.5px;min-width:36px;font-weight:700;">Folder</span>
           <select data-f="group" style="${selectStyle}">
-            ${allFolderNames.map(f => `<option value="${f}" style="background:#000;color:#fff;" ${(r.group || 'General') === f ? 'selected' : ''}>${f}</option>`).join('')}
+            ${allFolderNames.map(f => `<option value="${f}" style="background:#000;color:#fff;" ${(r.group || 'General') === f ? 'selected' : ''}>${f}</option>`).join('')}<option value="__NEW_FOLDER__" style="background:#1e293b;color:#fde047;">+ New Folder...</option>
           </select>
         </div>
 
@@ -368,6 +395,12 @@ function renderBlueprintPanel() {
         });
       });
 
+      node.querySelectorAll('select, input, button').forEach(el => {
+        el.addEventListener('pointerdown', e => e.stopPropagation());
+        el.addEventListener('mousedown', e => e.stopPropagation());
+        el.addEventListener('click', e => e.stopPropagation());
+      });
+
       const nameInput = node.querySelector('input[data-f="name"]');
       if (nameInput) {
         nameInput.addEventListener('input', () => {
@@ -378,6 +411,12 @@ function renderBlueprintPanel() {
       node.querySelectorAll('select').forEach(s => {
         s.addEventListener('change', () => {
           const val = s.value;
+          if (s.dataset.f === 'group' && val === '__NEW_FOLDER__') {
+            const name = prompt('New folder name:');
+            if (name && name.trim()) r.group = name.trim();
+            renderBlueprintPanel();
+            return;
+          }
           if (s.dataset.f === 'part' && !val) delete r.part;
           else r[s.dataset.f] = val;
           if (s.dataset.f === 'group') renderBlueprintPanel();
@@ -395,6 +434,7 @@ function renderBlueprintPanel() {
     details.appendChild(cardWrap);
     rList.appendChild(details);
   }
+  if (typeof window.renderBPGraphIfOpen === 'function') window.renderBPGraphIfOpen();
 }
 
 function wireSidebarResizer() {
