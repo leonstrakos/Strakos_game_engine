@@ -208,7 +208,29 @@
         </div>
       </div>
 
-      <!-- 5. Y-SORT ZONES -->
+
+      <!-- 5. BLUEPRINT I MASK -->
+            <div id="blueprint-panel" style="padding:8px;border-top:1px solid #334155;font-size:11px;">
+        <div style="display:flex;gap:6px;align-items:center;margin-bottom:6px;">
+          <select id="bp-entity-select"></select>
+          <button id="btn-bp-draw-hitbox">Draw Hitbox</button>
+          <button id="btn-bp-export">Export BP</button>
+          <label style="cursor:pointer;border:1px solid #334155;padding:2px 6px;border-radius:4px;">
+            Import BP<input id="input-bp-import" type="file" accept=".json" style="display:none;" />
+          </label>
+        </div>
+
+        <div id="bp-hitbox-list" style="margin-bottom:6px;color:#94a3b8;"></div>
+
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px;">
+          <strong>Rules</strong>
+          <button id="btn-bp-add-rule">+ Add Rule</button>
+        </div>
+        <div id="bp-rules-list" style="display:flex;flex-direction:column;gap:4px;"></div>
+      </div>
+
+
+      <!-- 6. Y-SORT ZONES -->
       <div class="section">
         <div class="section-title">
           <span>Y-Sort Zones (Depth Sort)</span>
@@ -222,7 +244,7 @@
         </div>
       </div>
 
-      <!-- 6. PLAYER SANDBOX & ANIMATIONS -->
+      <!-- 7. PLAYER SANDBOX & ANIMATIONS -->
       <div class="section" style="border-bottom:none">
         <div class="section-title">
           <span>Player & Animations</span>
@@ -369,9 +391,15 @@
 
 <!-- Modular Scripts -->
 <script src="state.js"></script>
-<script src="geometry.js"></script>
 <script src="animation.js"></script>
-<script src="renderer.js"></script>
+<script src="physics-modes.js"></script>
+<script src="rules.js"></script>
+<script src="blueprints.js"></script>
+<script src="entities.js"></script>
+<script src="grid-calibration.js"></script>
 <script src="app.js"></script>
+
+
 </body>
 </html>
+

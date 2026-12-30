@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>IsoCraft Runtime</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body { width: 100%; height: 100%; overflow: hidden; background: #0f172a; font-family: system-ui, sans-serif; color: #e2e8f0; }
+    canvas { display: block; width: 100%; height: 100%; image-rendering: pixelated; cursor: grab; }
+    canvas:active { cursor: grabbing; }
+    #hud {
+      position: fixed; top: 10px; left: 10px; display: flex; gap: 6px; align-items: center;
+      background: rgba(15, 23, 42, 0.78); padding: 6px 10px; border-radius: 6px; font-size: 12px;
+      border: 1px solid rgba(148, 163, 184, 0.25);
+    }
+    #hud button, #hud label {
+      background: #1e293b; color: #e2e8f0; border: 1px solid #334155;
+      padding: 3px 8px; border-radius: 4px; cursor: pointer; font-size: 11px;
+    }
+    #hud button:hover, #hud label:hover { background: #334155; }
+    #hud input[type="file"] { display: none; }
+    #hud-info { color: #94a3b8; margin-left: 6px; }
+  </style>
+</head>
+<body>
+  <div id="viewport"><canvas id="canvas"></canvas></div>
+  <div id="hud">
+    <label>Load Room JSON<input id="input-room-json" type="file" accept=".json" /></label>
+    <button id="btn-spawn-ball">+ Ball</button>
+    <button id="btn-reset-save">Reset Save</button>
+    <span id="hud-info">Scroll: Zoom • Q/E: Rotate • Drag Jester/Ball</span>
+  </div>
+  <div id="toast" style="display:none;position:fixed;bottom:14px;left:50%;transform:translateX(-50%);background:#0f172a;border:1px solid #334155;padding:6px 12px;border-radius:6px;font-size:12px;"></div>
+
+  <script src="state.js"></script>
+  <script src="animation.js"></script>
+  <script src="physics-modes.js"></script>
+  <script src="rules.js"></script>
+  <script src="blueprints.js"></script>
+  <script src="entities.js"></script>
+  <script src="grid-calibration.js"></script>
+  <script src="game.js"></script>
+</body>
+</html>
