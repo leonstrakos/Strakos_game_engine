@@ -1,4 +1,4 @@
-// blueprint-editor.js — Hitbox Painter (256px + Toggle), Grouped Anim Dropdown & Labeled Rule Folders
+// blueprint-editor.js ? Node-Card Rules (Drag-Reorderable + Full-Card Color Swatches), Dynamic States (+ State), Clean Folders, Dynamic-Scale 256px Hitbox Painter, Anim Sync & Resizable Sidebar
 
 const bpEditor = {
   entityId: 'jester',
@@ -8,6 +8,19 @@ const bpEditor = {
   startX: 0, startY: 0,
   curX: 0, curY: 0
 };
+
+const NODE_COLOR_PALETTE = [
+  '#6366f1', // Indigo
+  '#38bdf8', // Sky Blue
+  '#22c55e', // Green
+  '#eab308', // Yellow
+  '#f97316', // Orange
+  '#ef4444', // Red
+  '#ec4899', // Pink
+  '#94a3b8'  // Slate
+];
+
+let _dragRuleIdx = null;
 
 function getActiveBP() {
   if (!ENTITY_BLUEPRINTS[bpEditor.entityId]) {
@@ -46,9 +59,20 @@ function syncAnimStateDropdown() {
     ).join('');
 }
 
-// Convert 256px preview coords <-> sprite anchor coords (scaled relative to 64px base)
+// Scale hitboxes relative to the actual loaded sprite size (falls back to 64px if none loaded)
+function getBaseSpriteDims() {
+  const anim = state.animations?.[state.selectedAnimState];
+  const frames = (typeof getAnimFrames === 'function') ? getAnimFrames(anim, state.selectedAnimDir) : [];
+  const img = frames[animPreview?.currentFrameIdx || 0]?.img || state.player?.sprite;
+  return {
+    w: img?.naturalWidth || img?.width || 64,
+    h: img?.naturalHeight || img?.height || 64
+  };
+}
+
 function previewScale(pc) {
-  return pc.width / 64; // 4x on a 256px canvas
+  const dims = getBaseSpriteDims();
+  return Math.min(pc.width / dims.w, pc.height / dims.h);
 }
 
 function previewToAnchor(pc, px, py) {
@@ -108,6 +132,42 @@ function redrawPreviewNow() {
   if (typeof renderAnimPreviewCanvas === 'function') renderAnimPreviewCanvas(img);
 }
 
+// Dynamically add a new state to both the blueprint and state.animations
+function addBlueprintState() {
+  const bp = getActiveBP();
+  if (!bp) return;
+  const raw = prompt('New state name (e.g. dragUp, dragLeft, wristDrag, faceFlat):');
+  if (!raw) return;
+  const name = raw.trim().replace(/\s+/g, '_');
+  if (!name) return;
+
+  if (!bp.states) bp.states = {};
+  if (!bp.states[name]) {
+    bp.states[name] = {
+      anim: name,
+      physics: 'held_air'
+    };
+  }
+
+  if (state.animations && !state.animations[name]) {
+    state.animations[name] = {
+      fps: 8,
+      easing: 'linear',
+      loopMode: 'loop',
+      easeStart: null,
+      easeEnd: null,
+      frames: [],
+      dirFps: {},
+      directions: { N: [], NE: [], E: [], SE: [], S: [], SW: [], W: [], NW: [] }
+    };
+  }
+
+  state.selectedAnimState = name;
+  renderBlueprintPanel();
+  if (typeof renderAnimStrip === 'function') renderAnimStrip();
+  if (typeof showToast === 'function') showToast(`Added state "${name}"!`);
+}
+
 function renderBlueprintPanel() {
   const bp = getActiveBP();
   if (!bp) return;
@@ -125,10 +185,10 @@ function renderBlueprintPanel() {
   if (hbList) {
     const entries = Object.entries(bp.hitboxes || {});
     hbList.innerHTML = entries.length === 0
-      ? 'No hitboxes yet.'
+      ? '<span style="color:#94a3b8;font-size:11px;">No hitboxes yet.</span>'
       : entries.map(([name]) =>
-          `<span style="display:inline-flex;align-items:center;gap:3px;margin:0 6px 4px 0;padding:1px 5px;background:#1e293b;border-radius:3px;">
-            ${name} <button data-del-hb="${name}" title="Delete hitbox ${name}" style="background:none;border:none;color:#f87171;cursor:pointer;">×</button>
+          `<span style="display:inline-flex;align-items:center;gap:4px;margin:0 6px 6px 0;padding:3px 8px;background:#1e293b;border:1px solid #475569;border-radius:6px;color:#e2e8f0;font-size:11px;font-weight:600;">
+            ${name} <button data-del-hb="${name}" title="Delete hitbox ${name}" style="background:none;border:none;color:#f87171;cursor:pointer;font-size:13px;line-height:1;">×</button>
           </span>`
         ).join('');
     hbList.querySelectorAll('[data-del-hb]').forEach(btn => {
@@ -142,10 +202,45 @@ function renderBlueprintPanel() {
 
   const rList = document.getElementById('bp-rules-list');
   if (!rList) return;
+
+  // Dynamic STATES bar ? no extra nested box/border
+  let stBar = document.getElementById('bp-states-bar');
+  if (!stBar) {
+    stBar = document.createElement('div');
+    stBar.id = 'bp-states-bar';
+    rList.parentElement.insertBefore(stBar, rList);
+  }
+  stBar.style.cssText = 'display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-bottom:8px;padding:2px 0;background:transparent;border:none;';
+
+  const stNames = Object.keys(bp.states || {});
+  stBar.innerHTML =
+    `<span style="font-size:10.5px;color:#f8fafc;font-weight:800;letter-spacing:0.5px;margin-right:4px;">STATES:</span>` +
+    stNames.map(st =>
+      `<span style="display:inline-flex;align-items:center;gap:4px;padding:3px 8px;background:#1e293b;border:1px solid rgba(148,163,184,0.35);color:#f8fafc;border-radius:6px;font-size:11px;font-weight:600;">
+        ${st} ${st === 'idle' ? '' : `<button data-del-st="${st}" title="Delete state ${st}" style="background:none;border:none;color:#f87171;cursor:pointer;font-size:13px;line-height:1;">×</button>`}
+      </span>`
+    ).join('') +
+    `<button id="btn-bp-add-state" class="btn btn-solid" style="padding:3px 9px;font-size:11px;font-weight:700;margin-left:auto;border:1px solid #818cf8;border-radius:6px;">+ State</button>`;
+
+  stBar.querySelector('#btn-bp-add-state')?.addEventListener('click', addBlueprintState);
+  stBar.querySelectorAll('[data-del-st]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const st = btn.dataset.delSt;
+      if (st === 'idle') return;
+      delete bp.states[st];
+      renderBlueprintPanel();
+    });
+  });
+
   const states = ['*', ...Object.keys(bp.states || {})];
   const parts = ['', ...Object.keys(bp.hitboxes || {})];
-  const events = ['pointerdown', 'pointerup', 'lift_above', 'slam_floor', 'hit_floor', 'perch_snap'];
-  const defaultFolders = ['Movement', 'Interacting / Bullying Jester', 'Physics / Bounce', 'General'];
+  const events = [
+    'pointerdown', 'drag', 'drag_up', 'drag_down', 'drag_left', 'drag_right',
+    'drag_down_left', 'drag_down_right', 'drag_stop', 'pointerup',
+    'lift_above', 'slam_floor', 'hit_floor', 'perch_snap'
+  ];
+  const defaultFolders = ['BULLYING', 'Movement', 'Physics / Bounce', 'General'];
+  const selectStyle = 'width:100%;background:#000000;color:#f8fafc;border:1px solid rgba(148,163,184,0.35);border-radius:6px;padding:3px 6px;font-size:11px;font-weight:600;outline:none;';
 
   const grouped = new Map();
   (bp.rules || []).forEach((r, idx) => {
@@ -159,31 +254,128 @@ function renderBlueprintPanel() {
   for (const [folderName, items] of grouped.entries()) {
     const details = document.createElement('details');
     details.open = true;
-    details.style.cssText = 'border:1px solid #334155;border-radius:5px;padding:4px;background:rgba(15,23,42,0.55);margin-bottom:5px;';
+    // Clean folder ? no extra nested box/border
+    details.style.cssText = 'border:none;padding:0;background:transparent;margin-bottom:10px;';
+
     const summary = document.createElement('summary');
-    summary.style.cssText = 'cursor:pointer;font-weight:600;color:#cbd5e1;font-size:10.5px;';
+    summary.style.cssText = 'cursor:pointer;font-weight:800;color:#f8fafc;font-size:12px;letter-spacing:0.4px;padding:4px 0 6px 0;border-bottom:1px solid rgba(148,163,184,0.16);margin-bottom:10px;';
     summary.textContent = `📁 ${folderName} (${items.length})`;
     details.appendChild(summary);
 
+    const cardWrap = document.createElement('div');
+    cardWrap.style.cssText = 'display:flex;flex-direction:column;gap:12px;';
+
     items.forEach(({ rule: r, idx }) => {
-      const row = document.createElement('div');
-      row.style.cssText = 'display:grid;grid-template-columns:46px 1fr;gap:3px 6px;align-items:center;background:#0f172a;padding:6px;border-radius:4px;margin-top:4px;font-size:10px;color:#94a3b8;';
-      row.innerHTML = `
-        <span>Folder:</span>
-        <select data-f="group">${allFolderNames.map(f => `<option value="${f}" ${(r.group || 'General') === f ? 'selected' : ''}>${f}</option>`).join('')}</select>
-        <span>From:</span>
-        <select data-f="from">${states.map(s => `<option value="${s}" ${r.from === s ? 'selected' : ''}>${s === '*' ? '* (any state)' : s}</option>`).join('')}</select>
-        <span>When:</span>
-        <select data-f="on">${events.map(ev => `<option value="${ev}" ${r.on === ev ? 'selected' : ''}>${ev}</option>`).join('')}</select>
-        <span>On:</span>
-        <select data-f="part">${parts.map(p => `<option value="${p}" ${(r.part || '') === p ? 'selected' : ''}>${p || '(any part)'}</option>`).join('')}</select>
-        <span>Go to:</span>
-        <div style="display:flex;gap:4px;">
-          <select data-f="to" style="flex:1;">${Object.keys(bp.states || {}).map(s => `<option value="${s}" ${r.to === s ? 'selected' : ''}>${s}</option>`).join('')}</select>
-          <button data-del="${idx}" title="Delete rule" style="color:#f87171;background:none;border:none;cursor:pointer;font-size:13px;">×</button>
+      const nodeColor = r.color || '#6366f1';
+      const node = document.createElement('div');
+      node.draggable = true;
+      node.dataset.ruleIdx = idx;
+      node.style.cssText =
+        `display:flex;flex-direction:column;gap:6px;background:${nodeColor}22;` +
+        `border:1px solid ${nodeColor}88;border-left:4px solid ${nodeColor};` +
+        `border-radius:12px;padding:10px;font-size:10.5px;cursor:grab;` +
+        `box-shadow:0 3px 10px ${nodeColor}33;`;
+
+      node.addEventListener('dragstart', e => {
+        _dragRuleIdx = idx;
+        node.style.opacity = '0.45';
+        e.dataTransfer.effectAllowed = 'move';
+      });
+      node.addEventListener('dragend', () => {
+        node.style.opacity = '1';
+        node.style.borderTopColor = nodeColor;
+        _dragRuleIdx = null;
+      });
+      node.addEventListener('dragover', e => {
+        e.preventDefault();
+        node.style.borderTopColor = '#38bdf8';
+      });
+      node.addEventListener('dragleave', () => {
+        node.style.borderTopColor = nodeColor;
+      });
+      node.addEventListener('drop', e => {
+        e.preventDefault();
+        if (_dragRuleIdx === null || _dragRuleIdx === idx) return;
+        const [moved] = bp.rules.splice(_dragRuleIdx, 1);
+        bp.rules.splice(idx, 0, moved);
+        _dragRuleIdx = null;
+        renderBlueprintPanel();
+      });
+
+      const nodeLabel = (r.name || '').replace(/"/g, '&quot;');
+      const swatches = NODE_COLOR_PALETTE.map(c =>
+        `<button type="button" data-color="${c}" title="Set node color"
+          style="width:13px;height:13px;border-radius:50%;background:${c};border:${c === nodeColor ? '2px solid #ffffff' : '1px solid #1e293b'};cursor:pointer;padding:0;"></button>`
+      ).join('');
+
+      node.innerHTML = `
+        <div style="display:flex;align-items:center;gap:6px;">
+          <span title="Drag to reorder" style="cursor:grab;font-size:13px;color:#cbd5e1;">⋮⋮</span>
+          <span style="background:${nodeColor};color:#000;padding:1px 6px;border-radius:4px;font-weight:800;font-size:10px;">#${idx + 1}</span>
+          <input data-f="name" type="text" value="${nodeLabel}" placeholder="Node name..."
+            style="flex:1;background:#000000;color:#ffffff;border:1px solid rgba(148,163,184,0.35);border-radius:6px;padding:3px 6px;font-size:11px;font-weight:700;outline:none;" />
+          <button data-del="${idx}" title="Delete rule" style="color:#f87171;background:none;border:none;cursor:pointer;font-size:16px;line-height:1;">×</button>
+        </div>
+
+        <div style="display:flex;align-items:center;gap:6px;">
+          <span style="color:#cbd5e1;font-size:9px;font-weight:700;">COLOR</span>
+          <div style="display:flex;gap:5px;align-items:center;">${swatches}</div>
+        </div>
+
+        <div style="display:flex;align-items:center;gap:5px;">
+          <span style="color:#cbd5e1;font-size:9.5px;min-width:36px;font-weight:700;">Folder</span>
+          <select data-f="group" style="${selectStyle}">
+            ${allFolderNames.map(f => `<option value="${f}" style="background:#000;color:#fff;" ${(r.group || 'General') === f ? 'selected' : ''}>${f}</option>`).join('')}
+          </select>
+        </div>
+
+        <div style="display:flex;align-items:center;gap:5px;flex-wrap:wrap;">
+          <div style="flex:1;min-width:72px;">
+            <div style="font-size:9px;color:#e2e8f0;font-weight:700;margin-bottom:2px;">FROM</div>
+            <select data-f="from" style="${selectStyle}">
+              ${states.map(s => `<option value="${s}" style="background:#000;color:#fff;" ${r.from === s ? 'selected' : ''}>${s === '*' ? '* (any)' : s}</option>`).join('')}
+            </select>
+          </div>
+          <span style="color:${nodeColor};font-weight:800;margin-top:13px;">──▶</span>
+          <div style="flex:1;min-width:72px;">
+            <div style="font-size:9px;color:#e2e8f0;font-weight:700;margin-bottom:2px;">GO TO</div>
+            <select data-f="to" style="${selectStyle}">
+              ${Object.keys(bp.states || {}).map(s => `<option value="${s}" style="background:#000;color:#fff;" ${r.to === s ? 'selected' : ''}>${s}</option>`).join('')}
+            </select>
+          </div>
+        </div>
+
+        <div style="display:flex;gap:5px;">
+          <div style="flex:1;">
+            <div style="font-size:9px;color:#e2e8f0;font-weight:700;margin-bottom:2px;">WHEN</div>
+            <select data-f="on" style="${selectStyle}">
+              ${events.map(ev => `<option value="${ev}" style="background:#000;color:#fff;" ${r.on === ev ? 'selected' : ''}>${ev}</option>`).join('')}
+            </select>
+          </div>
+          <div style="flex:1;">
+            <div style="font-size:9px;color:#e2e8f0;font-weight:700;margin-bottom:2px;">ON PART</div>
+            <select data-f="part" style="${selectStyle}">
+              ${parts.map(p => `<option value="${p}" style="background:#000;color:#fff;" ${(r.part || '') === p ? 'selected' : ''}>${p || '(any)'}</option>`).join('')}
+            </select>
+          </div>
         </div>
       `;
-      row.querySelectorAll('select').forEach(s => {
+
+      node.querySelectorAll('[data-color]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          r.color = btn.dataset.color;
+          renderBlueprintPanel();
+        });
+      });
+
+      const nameInput = node.querySelector('input[data-f="name"]');
+      if (nameInput) {
+        nameInput.addEventListener('input', () => {
+          r.name = nameInput.value;
+        });
+      }
+
+      node.querySelectorAll('select').forEach(s => {
         s.addEventListener('change', () => {
           const val = s.value;
           if (s.dataset.f === 'part' && !val) delete r.part;
@@ -191,13 +383,16 @@ function renderBlueprintPanel() {
           if (s.dataset.f === 'group') renderBlueprintPanel();
         });
       });
-      row.querySelector('[data-del]').addEventListener('click', () => {
+
+      node.querySelector('[data-del]').addEventListener('click', () => {
         bp.rules.splice(idx, 1);
         renderBlueprintPanel();
       });
-      details.appendChild(row);
+
+      cardWrap.appendChild(node);
     });
 
+    details.appendChild(cardWrap);
     rList.appendChild(details);
   }
 }
@@ -251,15 +446,15 @@ function wireBlueprintEditorUI() {
 
   if (toggleBtn) toggleBtn.addEventListener('click', () => {
     bpEditor.showHitboxes = !bpEditor.showHitboxes;
-    toggleBtn.textContent = bpEditor.showHitboxes ? '👁️ Hitboxes' : '🚫 Hitboxes';
+    toggleBtn.textContent = bpEditor.showHitboxes ? '?👁️ Hitboxes' : '👁️ Hitboxes';
     redrawPreviewNow();
   });
 
   if (addRuleBtn) addRuleBtn.addEventListener('click', () => {
     const bp = getActiveBP();
     const firstState = Object.keys(bp.states || {})[0] || 'idle';
-    const folder = prompt('Folder name (e.g. Movement, Interacting / Bullying Jester, Physics / Bounce):', 'Interacting / Bullying Jester') || 'General';
-    bp.rules.push({ group: folder.trim(), from: '*', on: 'pointerdown', to: firstState });
+    const folder = prompt('Folder name (e.g. BULLYING, Movement, Physics / Bounce):', 'BULLYING') || 'General';
+    bp.rules.push({ name: 'New Rule', color: '#6366f1', group: folder.trim(), from: '*', on: 'pointerdown', to: firstState });
     renderBlueprintPanel();
   });
 

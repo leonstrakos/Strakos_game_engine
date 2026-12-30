@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>IsoCraft — 2D Isometric Map Editor & Sandbox</title>
+  <title>STRandPIT — 2D Isometric Map Editor & Sandbox</title>
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%236366f1'/%3E%3Cpolygon points='16,5 28,16 16,27 4,16' fill='none' stroke='%23ffffff' stroke-width='2.5'/%3E%3Ccircle cx='16' cy='16' r='3' fill='%23c7d2fe'/%3E%3C/svg%3E" />
   <link rel="stylesheet" href="styles.css" />
 </head>
@@ -12,12 +12,11 @@
 
   <!-- TOP TOOLBAR -->
   <header class="scroll-thin">
-    <div class="brand">
-      <div class="brand-logo">I</div>
-      <div>
-        <div style="font-weight:700;font-size:12px;color:#fff;line-height:1.1">IsoCraft</div>
-        <div style="font-size:9.5px;color:#94a3b8;line-height:1.1">2D Map Sandbox</div>
-      </div>
+      <div class="brand">
+          <img src="STRandPIT.webp" alt="STRandPIT" class="brand-logo" id="engine-logo-slot" />
+          <div>
+            <div class="brand-title">STRandPIT</div>
+          </div>
     </div>
 
     <div class="row" id="toolbar-tools">
@@ -108,265 +107,280 @@
       </details>
     </main>
 
-<!-- INSPECTOR SIDEBAR -->
+    <!-- INSPECTOR SIDEBAR -->
     <div id="sidebar-resizer" style="width:5px;cursor:col-resize;background:#1e293b;border-left:1px solid #334155;border-right:1px solid #0f172a;flex-shrink:0;" title="Drag to resize sidebar"></div>
     <aside id="sidebar" class="scroll-thin">
 
       <!-- 1. LAYERS -->
-      <div class="section">
-        <div class="section-title">
+      <details open class="panel-section">
+        <summary class="section-title">
           <span>Map Images & Layers</span>
-          <label class="btn btn-primary" style="padding:3px 7px;font-size:10px">+ Add Image
+          <label class="btn btn-primary" style="padding:3px 7px;font-size:10px" onclick="event.stopPropagation();">+ Add Image
             <input type="file" id="input-add-image" accept="image/png,image/jpeg,image/webp,image/*" multiple class="hidden" />
           </label>
-        </div>
-        <div id="layer-list" class="list-box scroll-thin">
-          <div class="empty-msg">No images loaded. Add PNG/JPG/WebP layers to stitch rooms together.</div>
-        </div>
-        <div id="selected-img-props" style="display:none;border-top:1px solid var(--border);padding-top:8px;flex-direction:column;gap:6px;">
-          <div class="section-title" style="color:#a5b4fc">
-            <span>Active Layer Transform</span>
-            <label class="chk" style="font-size:10px;text-transform:none"><input type="checkbox" id="chk-snap-grid" />Snap</label>
+        </summary>
+        <div class="section-body">
+          <div id="layer-list" class="list-box scroll-thin">
+            <div class="empty-msg">No images loaded. Add PNG/JPG/WebP layers to stitch rooms together.</div>
           </div>
-          <div class="grid-3">
-            <label class="field">X <input type="number" id="img-x" step="1" /></label>
-            <label class="field">Y <input type="number" id="img-y" step="1" /></label>
-            <label class="field">Scale <input type="number" id="img-scale" step="0.05" min="0.05" max="10" /></label>
+          <div id="selected-img-props" style="display:none;border-top:1px solid var(--border);padding-top:8px;flex-direction:column;gap:6px;">
+            <div class="sub-title" style="color:#a5b4fc">
+              <span>Active Layer Transform</span>
+              <label class="chk" style="font-size:10px;text-transform:none"><input type="checkbox" id="chk-snap-grid" />Snap</label>
+            </div>
+            <div class="grid-3">
+              <label class="field">X <input type="number" id="img-x" step="1" /></label>
+              <label class="field">Y <input type="number" id="img-y" step="1" /></label>
+              <label class="field">Scale <input type="number" id="img-scale" step="0.05" min="0.05" max="10" /></label>
+            </div>
+            <label class="field">Scale Slider: <span id="img-scale-val" class="mono">1.00x</span>
+              <input type="range" id="img-scale-slider" min="0.1" max="5" step="0.05" value="1" />
+            </label>
+            <label class="field">Opacity: <span id="img-op-val" class="mono">100%</span>
+              <input type="range" id="img-opacity" min="0.05" max="1" step="0.05" value="1" />
+            </label>
           </div>
-          <label class="field">Scale Slider: <span id="img-scale-val" class="mono">1.00x</span>
-            <input type="range" id="img-scale-slider" min="0.1" max="5" step="0.05" value="1" />
-          </label>
-          <label class="field">Opacity: <span id="img-op-val" class="mono">100%</span>
-            <input type="range" id="img-opacity" min="0.05" max="1" step="0.05" value="1" />
-          </label>
         </div>
-      </div>
+      </details>
 
       <!-- 2. CAMERA PREVIEW -->
-      <div class="section">
-        <div class="section-title">
+      <details open class="panel-section">
+        <summary class="section-title">
           <span>Game Camera Frame</span>
-          <label class="chk" style="text-transform:none"><input type="checkbox" id="chk-cam-frame-show" />Show Box</label>
+          <label class="chk" style="text-transform:none" onclick="event.stopPropagation();"><input type="checkbox" id="chk-cam-frame-show" />Show Box</label>
+        </summary>
+        <div class="section-body">
+          <div class="grid-3">
+            <label class="field">Width <input type="number" id="cam-frame-w" value="480" min="120" max="1920" step="10" /></label>
+            <label class="field">Height <input type="number" id="cam-frame-h" value="270" min="80" max="1080" step="10" /></label>
+            <label class="field">Zoom <input type="number" id="cam-frame-zoom" value="1.0" min="0.2" max="4" step="0.1" /></label>
+          </div>
+          <div class="grid-2">
+            <button class="btn btn-solid" id="btn-cam-pan-tool" style="justify-content:center">🎥 Drag Camera</button>
+            <button class="btn btn-solid" id="btn-cam-snap-spawn" style="justify-content:center">Center on Spawn</button>
+          </div>
         </div>
-        <div class="grid-3">
-          <label class="field">Width <input type="number" id="cam-frame-w" value="480" min="120" max="1920" step="10" /></label>
-          <label class="field">Height <input type="number" id="cam-frame-h" value="270" min="80" max="1080" step="10" /></label>
-          <label class="field">Zoom <input type="number" id="cam-frame-zoom" value="1.0" min="0.2" max="4" step="0.1" /></label>
-        </div>
-        <div class="grid-2">
-          <button class="btn btn-solid" id="btn-cam-pan-tool" style="justify-content:center">🎥 Drag Camera</button>
-          <button class="btn btn-solid" id="btn-cam-snap-spawn" style="justify-content:center">Center on Spawn</button>
-        </div>
-      </div>
+      </details>
 
       <!-- 3. GRID CALIBRATION -->
-      <div class="section">
-        <div class="section-title">
+      <details open class="panel-section">
+        <summary class="section-title">
           <span>Grid Calibration</span>
-          <label class="chk" style="text-transform:none"><input type="checkbox" id="chk-grid-visible" checked />Show</label>
-        </div>
-        <div class="grid-2">
-          <button class="btn btn-solid" id="btn-mode-3pt" style="justify-content:center">Mode A: 3-Pt Grid</button>
-          <button class="btn btn-solid" id="btn-mode-fit" style="justify-content:center">Mode B: Fit Image</button>
-        </div>
-        <div class="grid-2">
-          <button class="btn btn-solid" id="btn-mode-line" style="justify-content:center">Mode C: Line Grid</button>
-          <button class="btn btn-solid" id="btn-mode-verts" style="justify-content:center">Mode D: Vertices</button>
-        </div>
-        <div class="grid-2">
-          <label class="field">Cols (X) <input type="number" id="grid-cols" value="12" min="1" max="60" /></label>
-          <label class="field">Rows (Y) <input type="number" id="grid-rows" value="12" min="1" max="60" /></label>
-        </div>
-        <div class="row" style="justify-content:space-between">
-          <label class="chk" style="font-size:10px"><input type="checkbox" id="chk-vert-snap" />Snap Verts</label>
-          <button class="btn btn-solid btn-danger" id="btn-reset-verts" style="padding:2px 6px;font-size:10px">Reset Verts</button>
-        </div>
-        <div class="grid-2">
-          <button class="btn btn-solid" id="btn-export-grid" style="justify-content:center;font-size:10px">Export Grid Preset</button>
-          <label class="btn btn-solid" style="justify-content:center;font-size:10px">Import Grid Only
-            <input type="file" id="input-import-grid" accept=".json" class="hidden" />
+          <label class="chk" style="text-transform:none" onclick="event.stopPropagation();"><input type="checkbox" id="chk-grid-visible" checked />Show</label>
+        </summary>
+        <div class="section-body">
+          <div class="grid-2">
+            <button class="btn btn-solid" id="btn-mode-3pt" style="justify-content:center">Mode A: 3-Pt Grid</button>
+            <button class="btn btn-solid" id="btn-mode-fit" style="justify-content:center">Mode B: Fit Image</button>
+          </div>
+          <div class="grid-2">
+            <button class="btn btn-solid" id="btn-mode-line" style="justify-content:center">Mode C: Line Grid</button>
+            <button class="btn btn-solid" id="btn-mode-verts" style="justify-content:center">Mode D: Vertices</button>
+          </div>
+          <div class="grid-2">
+            <label class="field">Cols (X) <input type="number" id="grid-cols" value="12" min="1" max="60" /></label>
+            <label class="field">Rows (Y) <input type="number" id="grid-rows" value="12" min="1" max="60" /></label>
+          </div>
+          <div class="row" style="justify-content:space-between">
+            <label class="chk" style="font-size:10px"><input type="checkbox" id="chk-vert-snap" />Snap Verts</label>
+            <button class="btn btn-solid btn-danger" id="btn-reset-verts" style="padding:2px 6px;font-size:10px">Reset Verts</button>
+          </div>
+          <div class="grid-2">
+            <button class="btn btn-solid" id="btn-export-grid" style="justify-content:center;font-size:10px">Export Grid Preset</button>
+            <label class="btn btn-solid" style="justify-content:center;font-size:10px">Import Grid Only
+              <input type="file" id="input-import-grid" accept=".json" class="hidden" />
+            </label>
+          </div>
+          <div class="grid-4">
+            <label class="field">Tile W <input type="number" id="grid-w" value="64" min="8" max="512" /></label>
+            <label class="field">Tile H <input type="number" id="grid-h" value="32" min="8" max="512" /></label>
+            <label class="field">Off X <input type="number" id="grid-ox" value="0" /></label>
+            <label class="field">Off Y <input type="number" id="grid-oy" value="0" /></label>
+          </div>
+          <div id="grid-basis-info" class="mono" style="font-size:10px;color:#94a3b8;">Mode: Standard 2:1 (64×32)</div>
+          <label class="field">Grid Opacity: <span id="grid-op-val" class="mono">35%</span>
+            <input type="range" id="grid-opacity" min="0.05" max="1" step="0.05" value="0.35" />
           </label>
         </div>
-        <div class="grid-4">
-          <label class="field">Tile W <input type="number" id="grid-w" value="64" min="8" max="512" /></label>
-          <label class="field">Tile H <input type="number" id="grid-h" value="32" min="8" max="512" /></label>
-          <label class="field">Off X <input type="number" id="grid-ox" value="0" /></label>
-          <label class="field">Off Y <input type="number" id="grid-oy" value="0" /></label>
-        </div>
-        <div id="grid-basis-info" class="mono" style="font-size:10px;color:#94a3b8;">Mode: Standard 2:1 (64×32)</div>
-        <label class="field">Grid Opacity: <span id="grid-op-val" class="mono">35%</span>
-          <input type="range" id="grid-opacity" min="0.05" max="1" step="0.05" value="0.35" />
-        </label>
-      </div>
+      </details>
 
       <!-- 4. BRUSH & MASK -->
-      <div class="section">
-        <div class="section-title"><span>Pixel Brush & Mask</span></div>
-        <label class="field">Brush Size: <span id="brush-size-val" class="mono">1 px (hard square)</span>
-          <input type="range" id="brush-size" min="1" max="64" step="1" value="1" />
-        </label>
-        <label class="field">Feather / Softness: <span id="brush-feather-val" class="mono">0 px (crisp)</span>
-          <input type="range" id="brush-feather" min="0" max="20" step="1" value="0" />
-        </label>
-        <div class="row" style="flex-wrap:wrap;gap:8px">
-          <label class="chk"><input type="checkbox" id="chk-show-tiles" checked />Tiles</label>
-          <label class="chk"><input type="checkbox" id="chk-show-walls" checked />Walls</label>
-          <label class="chk"><input type="checkbox" id="chk-show-mask" checked />Mask</label>
-          <label class="chk"><input type="checkbox" id="chk-show-ysort" checked />Y-Sort</label>
+      <details open class="panel-section">
+        <summary class="section-title"><span>Pixel Brush & Mask</span></summary>
+        <div class="section-body">
+          <label class="field">Brush Size: <span id="brush-size-val" class="mono">1 px (hard square)</span>
+            <input type="range" id="brush-size" min="1" max="64" step="1" value="1" />
+          </label>
+          <label class="field">Feather / Softness: <span id="brush-feather-val" class="mono">0 px (crisp)</span>
+            <input type="range" id="brush-feather" min="0" max="20" step="1" value="0" />
+          </label>
+          <div class="row" style="flex-wrap:wrap;gap:8px">
+            <label class="chk"><input type="checkbox" id="chk-show-tiles" checked />Tiles</label>
+            <label class="chk"><input type="checkbox" id="chk-show-walls" checked />Walls</label>
+            <label class="chk"><input type="checkbox" id="chk-show-mask" checked />Mask</label>
+            <label class="chk"><input type="checkbox" id="chk-show-ysort" checked />Y-Sort</label>
+          </div>
+          <div class="grid-3">
+            <button class="btn btn-solid btn-danger" id="btn-clear-tiles" style="justify-content:center;font-size:10px">Clear Tiles</button>
+            <button class="btn btn-solid btn-danger" id="btn-clear-walls" style="justify-content:center;font-size:10px">Clear Walls</button>
+            <button class="btn btn-solid btn-danger" id="btn-clear-mask" style="justify-content:center;font-size:10px">Clear Mask</button>
+          </div>
         </div>
-        <div class="grid-3">
-          <button class="btn btn-solid btn-danger" id="btn-clear-tiles" style="justify-content:center;font-size:10px">Clear Tiles</button>
-          <button class="btn btn-solid btn-danger" id="btn-clear-walls" style="justify-content:center;font-size:10px">Clear Walls</button>
-          <button class="btn btn-solid btn-danger" id="btn-clear-mask" style="justify-content:center;font-size:10px">Clear Mask</button>
-        </div>
-      </div>
+      </details>
 
       <!-- 5. BLUEPRINT & HITBOXES -->
-      <div id="blueprint-panel" style="padding:8px;border-top:1px solid #334155;font-size:11px;">
-        <div style="display:flex;gap:6px;align-items:center;margin-bottom:6px;flex-wrap:wrap;">
-          <select id="bp-entity-select"></select>
-          <button id="btn-bp-toggle-hitboxes" class="btn btn-solid" style="padding:2px 6px;font-size:10px;">👁️ Hitboxes</button>
-          <button id="btn-bp-draw-hitbox" class="btn btn-solid" style="padding:2px 6px;font-size:10px;">Draw Hitbox</button>
-          <button id="btn-bp-export" class="btn btn-solid" style="padding:2px 6px;font-size:10px;">Export BP</button>
-          <label class="btn btn-solid" style="cursor:pointer;padding:2px 6px;font-size:10px;">
-            Import BP<input id="input-bp-import" type="file" accept=".json" style="display:none;" />
-          </label>
+      <details open class="panel-section">
+        <summary class="section-title"><span>Blueprint, States & Rules</span></summary>
+        <div id="blueprint-panel" class="section-body">
+          <div style="display:flex;gap:6px;align-items:center;margin-bottom:6px;flex-wrap:wrap;">
+            <select id="bp-entity-select"></select>
+            <button id="btn-bp-toggle-hitboxes" class="btn btn-solid" style="padding:2px 6px;font-size:10px;">👁️ Hitboxes</button>
+            <button id="btn-bp-draw-hitbox" class="btn btn-solid" style="padding:2px 6px;font-size:10px;">Draw Hitbox</button>
+            <button id="btn-bp-export" class="btn btn-solid" style="padding:2px 6px;font-size:10px;">Export BP</button>
+            <label class="btn btn-solid" style="cursor:pointer;padding:2px 6px;font-size:10px;">
+              Import BP<input id="input-bp-import" type="file" accept=".json" style="display:none;" />
+            </label>
+          </div>
+          <div id="bp-hitbox-list" style="margin-bottom:6px;color:#94a3b8;"></div>
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px;">
+            <strong style="color:#f8fafc;font-size:11.5px;letter-spacing:0.4px;">RULES</strong>
+            <button id="btn-bp-add-rule" class="btn btn-solid" style="padding:2px 7px;font-size:10.5px;">+ Add Rule</button>
+          </div>
+          <div id="bp-rules-list" style="display:flex;flex-direction:column;gap:8px;"></div>
         </div>
-        <div id="bp-hitbox-list" style="margin-bottom:6px;color:#94a3b8;"></div>
-        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px;">
-          <strong>Rules</strong>
-          <button id="btn-bp-add-rule" class="btn btn-solid" style="padding:2px 6px;font-size:10px;">+ Add Rule</button>
-        </div>
-        <div id="bp-rules-list" style="display:flex;flex-direction:column;gap:4px;"></div>
-      </div>
+      </details>
 
       <!-- 6. Y-SORT ZONES -->
-      <div class="section">
-        <div class="section-title">
+      <details open class="panel-section">
+        <summary class="section-title">
           <span>Y-Sort Zones (Depth Sort)</span>
-          <button class="btn btn-solid" id="btn-start-ysort" style="padding:2px 6px;font-size:10px">+ New Zone</button>
+          <button class="btn btn-solid" id="btn-start-ysort" style="padding:2px 6px;font-size:10px" onclick="event.stopPropagation();">+ New Zone</button>
+        </summary>
+        <div class="section-body">
+          <div class="info-box">
+            Click 2 points along the base/feet of an object on the floor, then drag a box over the object. When the player is <b>ABOVE</b> the baseline, they render <b>BEHIND</b>. When <b>BELOW</b>, they render <b>IN FRONT</b>.
+          </div>
+          <div id="ysort-list" class="list-box scroll-thin">
+            <div class="empty-msg">No Y-Sort zones yet.</div>
+          </div>
         </div>
-        <div class="info-box">
-          Click 2 points along the base/feet of an object on the floor, then drag a box over the object. When the player is <b>ABOVE</b> the baseline, they render <b>BEHIND</b>. When <b>BELOW</b>, they render <b>IN FRONT</b>.
-        </div>
-        <div id="ysort-list" class="list-box scroll-thin">
-          <div class="empty-msg">No Y-Sort zones yet.</div>
-        </div>
-      </div>
+      </details>
 
       <!-- 7. PLAYER SANDBOX & ANIMATIONS -->
-      <div class="section" style="border-bottom:none">
-        <div class="section-title">
+      <details open class="panel-section">
+        <summary class="section-title">
           <span>Player & Animations</span>
-          <label class="btn btn-solid" style="padding:2px 6px;font-size:10px">Static Sprite
+          <label class="btn btn-solid" style="padding:2px 6px;font-size:10px" onclick="event.stopPropagation();">Static Sprite
             <input type="file" id="input-player-sprite" accept="image/*" class="hidden" />
           </label>
-        </div>
-        <div class="grid-3">
-          <label class="field">Speed <input type="number" id="player-speed" value="140" min="20" max="600" /></label>
-          <label class="field">Scale <input type="number" id="player-scale" value="1.0" step="0.1" min="0.1" max="6" /></label>
-          <label class="field">Spawn <input type="text" id="spawn-coords" value="0, 0" readonly style="color:#6ee7b7" /></label>
-        </div>
-        <div class="grid-2">
-          <button class="btn btn-solid" id="btn-pick-spawn" style="justify-content:center">📍 Pick Spawn Point</button>
-          <button class="btn btn-solid" id="btn-respawn-side" style="justify-content:center">Respawn Player</button>
-        </div>
-
-        <div class="anim-panel">
-          <div class="section-title" style="color:#c4b5fd">
-            <span>Animation States & Easing</span>
-            <label class="btn btn-primary" style="padding:2px 6px;font-size:10px">+ Load Frames
-              <input type="file" id="input-anim-frames" accept="image/*" multiple class="hidden" />
-            </label>
+        </summary>
+        <div class="section-body">
+          <div class="grid-3">
+            <label class="field">Speed <input type="number" id="player-speed" value="140" min="20" max="600" /></label>
+            <label class="field">Scale <input type="number" id="player-scale" value="1.0" step="0.1" min="0.1" max="6" /></label>
+            <label class="field">Spawn <input type="text" id="spawn-coords" value="0, 0" readonly style="color:#6ee7b7" /></label>
           </div>
           <div class="grid-2">
-          <label class="field">State (Auto-synced from Blueprints)
-              <select id="anim-state-select"></select>
-            </label>
-            <label class="field">FPS
-              <input type="number" id="anim-fps" value="6" min="1" max="60" step="1" />
-            </label>
-          </div>
-          <label class="field">Direction (8-Way)
-            <select id="anim-dir-select">
-              <option value="ALL">ALL (Default / Fallback)</option>
-              <option value="N">N (North / Up)</option>
-              <option value="NE">NE (North-East)</option>
-              <option value="E">E (East / Right)</option>
-              <option value="SE">SE (South-East)</option>
-              <option value="S">S (South / Down)</option>
-              <option value="SW">SW (South-West)</option>
-              <option value="W">W (West / Left)</option>
-              <option value="NW">NW (North-West)</option>
-            </select>
-          </label>
-          <div class="grid-2">
-            <label class="field">Easing Curve
-              <select id="anim-easing">
-                <option value="linear">Linear</option>
-                <option value="easeIn">Ease In (quad)</option>
-                <option value="easeOut">Ease Out (quad)</option>
-                <option value="easeInOut">Ease In-Out</option>
-                <option value="bounceOut">Bounce Out</option>
-                <option value="step">Step (Hold)</option>
-              </select>
-            </label>
-            <label class="field">Loop Mode
-              <select id="anim-loop-mode">
-                <option value="loop">Loop</option>
-                <option value="pingpong">Ping-Pong</option>
-                <option value="once">Once</option>
-              </select>
-            </label>
-          </div>
-          <div class="grid-2">
-            <label class="field">Ease Start Frame
-              <input type="number" id="anim-ease-start" value="1" min="1" step="1" />
-            </label>
-            <label class="field">Ease End Frame
-              <input type="number" id="anim-ease-end" value="1" min="1" step="1" />
-            </label>
-          </div>
-          <div class="row" style="gap:4px; align-items:flex-end;">
-            <label class="field" style="flex:1;">Upscale (Nearest Neighbor)
-              <select id="anim-upscale-factor">
-                <option value="2">2× (crisp)</option>
-                <option value="3">3× (crisp)</option>
-                <option value="4">4× (crisp)</option>
-                <option value="6">6× (crisp)</option>
-                <option value="8">8× (crisp)</option>
-              </select>
-            </label>
-            <button class="btn btn-solid" id="btn-anim-upscale" title="Upscale all frames in current state using nearest-neighbor">⬆ Upscale All</button>
+            <button class="btn btn-solid" id="btn-pick-spawn" style="justify-content:center">📍 Pick Spawn Point</button>
+            <button class="btn btn-solid" id="btn-respawn-side" style="justify-content:center">Respawn Player</button>
           </div>
 
-          <div class="anim-preview-row">
-            <canvas id="anim-preview-canvas" width="256" height="256"></canvas>
-            <div style="flex:1;display:flex;flex-direction:column;gap:4px;">
-              <div class="row" style="gap:3px">
-                <button class="btn btn-solid" id="btn-anim-prev" title="Previous Frame" style="padding:3px 6px">⏮</button>
-                <button class="btn btn-primary" id="btn-anim-play" title="Play/Pause Preview" style="padding:3px 8px">▶ Play</button>
-                <button class="btn btn-solid" id="btn-anim-next" title="Next Frame" style="padding:3px 6px">⏭</button>
-                <button class="btn btn-solid" id="btn-anim-stop" title="Reset to Frame 1" style="padding:3px 6px">⏹</button>
-              </div>
-              <label class="field" style="gap:1px">
-                Scrub: <span id="anim-scrub-label" class="mono">0 / 0</span>
-                <input type="range" id="anim-scrubber" min="0" max="1" step="0.01" value="0" />
+          <div class="anim-panel">
+            <div class="sub-title" style="color:#c4b5fd">
+              <span>Animation States & Easing</span>
+              <label class="btn btn-primary" style="padding:2px 6px;font-size:10px">+ Load Frames
+                <input type="file" id="input-anim-frames" accept="image/*" multiple class="hidden" />
               </label>
+            </div>
+            <div class="grid-2">
+              <label class="field">State (Auto-synced from Blueprints)
+                <select id="anim-state-select"></select>
+              </label>
+              <label class="field">FPS
+                <input type="number" id="anim-fps" value="6" min="1" max="60" step="1" />
+              </label>
+            </div>
+            <label class="field">Direction (8-Way)
+              <select id="anim-dir-select">
+                <option value="ALL">ALL (Default / Fallback)</option>
+                <option value="N">N (North / Up)</option>
+                <option value="NE">NE (North-East)</option>
+                <option value="E">E (East / Right)</option>
+                <option value="SE">SE (South-East)</option>
+                <option value="S">S (South / Down)</option>
+                <option value="SW">SW (South-West)</option>
+                <option value="W">W (West / Left)</option>
+                <option value="NW">NW (North-West)</option>
+              </select>
+            </label>
+            <div class="grid-2">
+              <label class="field">Easing Curve
+                <select id="anim-easing">
+                  <option value="linear">Linear</option>
+                  <option value="easeIn">Ease In (quad)</option>
+                  <option value="easeOut">Ease Out (quad)</option>
+                  <option value="easeInOut">Ease In-Out</option>
+                  <option value="bounceOut">Bounce Out</option>
+                  <option value="step">Step (Hold)</option>
+                </select>
+              </label>
+              <label class="field">Loop Mode
+                <select id="anim-loop-mode">
+                  <option value="loop">Loop</option>
+                  <option value="pingpong">Ping-Pong</option>
+                  <option value="once">Once</option>
+                </select>
+              </label>
+            </div>
+            <div class="grid-2">
+              <label class="field">Ease Start Frame
+                <input type="number" id="anim-ease-start" value="1" min="1" step="1" />
+              </label>
+              <label class="field">Ease End Frame
+                <input type="number" id="anim-ease-end" value="1" min="1" step="1" />
+              </label>
+            </div>
+            <div class="row" style="gap:4px; align-items:flex-end;">
+              <label class="field" style="flex:1;">Upscale (Nearest Neighbor)
+                <select id="anim-upscale-factor">
+                  <option value="2">2× (crisp)</option>
+                  <option value="3">3× (crisp)</option>
+                  <option value="4">4× (crisp)</option>
+                  <option value="6">6× (crisp)</option>
+                  <option value="8">8× (crisp)</option>
+                </select>
+              </label>
+              <button class="btn btn-solid" id="btn-anim-upscale" title="Upscale all frames in current state using nearest-neighbor">⬆ Upscale All</button>
+            </div>
+
+            <div class="anim-preview-row">
+              <canvas id="anim-preview-canvas" width="256" height="256"></canvas>
+              <div style="flex:1;display:flex;flex-direction:column;gap:4px;">
+                <div class="row" style="gap:3px">
+                  <button class="btn btn-solid" id="btn-anim-prev" title="Previous Frame" style="padding:3px 6px">⏮</button>
+                  <button class="btn btn-primary" id="btn-anim-play" title="Play/Pause Preview" style="padding:3px 8px">▶ Play</button>
+                  <button class="btn btn-solid" id="btn-anim-next" title="Next Frame" style="padding:3px 6px">⏭</button>
+                  <button class="btn btn-solid" id="btn-anim-stop" title="Reset to Frame 1" style="padding:3px 6px">⏹</button>
+                </div>
+                <label class="field" style="gap:1px">
+                  Scrub: <span id="anim-scrub-label" class="mono">0 / 0</span>
+                  <input type="range" id="anim-scrubber" min="0" max="1" step="0.01" value="0" />
+                </label>
+              </div>
+            </div>
+
+            <div id="anim-frame-strip" class="anim-strip scroll-thin">
+              <span style="font-size:10px;color:#64748b;padding:0 6px;">No frames loaded for this state.</span>
+            </div>
+            <div class="row" style="justify-content:space-between">
+              <span id="anim-preview-label" class="mono" style="font-size:10px;color:#94a3b8;">Frames: 0</span>
+              <button class="btn btn-solid btn-danger" id="btn-clear-anim" style="padding:2px 6px;font-size:10px">Clear State</button>
             </div>
           </div>
 
-          <div id="anim-frame-strip" class="anim-strip scroll-thin">
-            <span style="font-size:10px;color:#64748b;padding:0 6px;">No frames loaded for this state.</span>
-          </div>
-          <div class="row" style="justify-content:space-between">
-            <span id="anim-preview-label" class="mono" style="font-size:10px;color:#94a3b8;">Frames: 0</span>
-            <button class="btn btn-solid btn-danger" id="btn-clear-anim" style="padding:2px 6px;font-size:10px">Clear State</button>
-          </div>
+          <div id="stat-ysort-live" class="mono" style="font-size:10px;color:#94a3b8;">Press T or click Test to inspect live Y-Sort state.</div>
         </div>
-
-        <div id="stat-ysort-live" class="mono" style="font-size:10px;color:#94a3b8;">Press T or click Test to inspect live Y-Sort state.</div>
-      </div>
+      </details>
 
     </aside>
   </div>

@@ -63,7 +63,7 @@ const state = {
   brushFeather: 0,
 
   player: {
-    x: 0, y: 0,
+    x: 0, y: 0, z: 0,
     targetX: null, targetY: null,
     speed: 240,
     walkSpeed: 240,
@@ -71,6 +71,8 @@ const state = {
     moveMode: 'walk', // 'walk' | 'run'
     scale: 1.0,
     facing: 1, dir: 'S', _dirMirrored: false, bob: 0,
+    state: 'idle',
+    blueprintId: 'jester',
     animState: 'idle',
     animTime: 0,
     sprite: null, spriteSrc: null

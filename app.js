@@ -378,6 +378,7 @@ function loop(now) {
   requestAnimationFrame(loop);
 }
 
+
 // Event Wiring
 window.addEventListener('resize', resizeCanvas);
 
@@ -434,6 +435,22 @@ canvas.addEventListener('mousedown', (e) => {
       }
     }
 
+    // 3) DIRECT FALLBACK: Grab jester using actual animated sprite size (handles upscaled sprites!)
+    const img = (typeof getActivePlayerSprite === 'function' ? getActivePlayerSprite() : null) || state.player.sprite;
+    const sc = state.player.scale || 1;
+    const w = (img?.width || 180) * sc;
+    const h = (img?.height || 310) * sc;
+    const wx = state.pointer.wx, wy = state.pointer.wy;
+    const px = state.player.x, py = state.player.y;
+
+    if (wx >= px - w / 2 && wx <= px + w / 2 && wy >= py - h && wy <= py + 12) {
+      editorGrabbedEntity = state.player;
+      state.player.state = 'suspend';
+      state.player.animState = 'suspend';
+      state.player.animTime = 0;
+      state.player._floorY = state.player.y;
+      return;
+    }
 
   } else if (state.tool === 'cam_preview') {
     state.drag = { sx: state.pointer.sx, sy: state.pointer.sy, gcX: state.gameCam.x, gcY: state.gameCam.y };
@@ -558,6 +575,10 @@ canvas.addEventListener('mousedown', (e) => {
   }
 });
 
+
+
+
+
 canvas.addEventListener('mousemove', (e) => {
   updatePointer(e);
   if (!state.pointer.down) return;
@@ -573,6 +594,24 @@ canvas.addEventListener('mousemove', (e) => {
     const bp = ENTITY_BLUEPRINTS[editorGrabbedEntity.blueprintId || 'jester'];
     if (bp && typeof pointerMoveEntity === 'function') {
       pointerMoveEntity(editorGrabbedEntity, bp, state.pointer.wx, state.pointer.wy, 1 / 60);
+    }
+    if (bp && typeof triggerEntityEvent === 'function') {
+      const dx = e.movementX || 0;
+      const dy = e.movementY || 0;
+      const speed = Math.hypot(dx, dy);
+
+      // Only switch directional drag anims when actually moving past a small deadzone
+      if (speed > 2) {
+        if (dy > 2 && dx < -2)      triggerEntityEvent(editorGrabbedEntity, bp, 'drag_down_left');
+        else if (dy > 2 && dx > 2)  triggerEntityEvent(editorGrabbedEntity, bp, 'drag_down_right');
+        else if (dy < -2 && Math.abs(dy) >= Math.abs(dx)) triggerEntityEvent(editorGrabbedEntity, bp, 'drag_up');
+        else if (dy > 2 && Math.abs(dy) >= Math.abs(dx))  triggerEntityEvent(editorGrabbedEntity, bp, 'drag_down');
+        else if (dx < -2) triggerEntityEvent(editorGrabbedEntity, bp, 'drag_left');
+        else if (dx > 2)  triggerEntityEvent(editorGrabbedEntity, bp, 'drag_right');
+      } else {
+        triggerEntityEvent(editorGrabbedEntity, bp, 'drag_stop');
+      }
+      triggerEntityEvent(editorGrabbedEntity, bp, 'drag');
     }
     return;
   }
@@ -622,6 +661,10 @@ canvas.addEventListener('mousemove', (e) => {
     state.strokeDirty = true;
   }
 });
+
+
+
+
 
 window.addEventListener('mouseup', () => {
   if (state.tool === 'play' && editorGrabbedEntity) {
