@@ -1,3 +1,65 @@
+
+function __applyBoxWallBounce(ent, params) { // __boxWallBounce
+  if (ent !== state.player || typeof state === 'undefined' || !state.dragClamp || !state.dragClamp.enabled) return;
+  const __dc = state.dragClamp;
+  const __bounce = Math.max(0, Math.min(0.98, params?.bounce ?? 0.35));
+  const __damp = Math.max(0.1, Math.min(1, params?.friction ?? 0.8));
+
+  if (typeof __dc.minX === 'number' && ent.x < __dc.minX) {
+    ent.x = __dc.minX;
+    if (typeof ent.vx === 'number' && ent.vx < 0) ent.vx = -ent.vx * __bounce;
+  }
+  if (typeof __dc.maxX === 'number' && ent.x > __dc.maxX) {
+    ent.x = __dc.maxX;
+    if (typeof ent.vx === 'number' && ent.vx > 0) ent.vx = -ent.vx * __bounce;
+  }
+
+  const __floor = typeof ent._floorY === 'number' ? ent._floorY : ent.y;
+  if (typeof __dc.bottomY === 'number' && __floor > __dc.bottomY) {
+    ent._floorY = __dc.bottomY;
+    ent.y = __dc.bottomY;
+    if (typeof ent.vy === 'number' && ent.vy > 0) ent.vy = -ent.vy * __bounce;
+    ent.vx = (ent.vx || 0) * __damp;
+  }
+  if (typeof __dc.topY === 'number' && __floor < __dc.topY) {
+    ent._floorY = __dc.topY;
+    ent.y = __dc.topY;
+    if (typeof ent.vy === 'number' && ent.vy < 0) ent.vy = -ent.vy * __bounce;
+    ent.vx = (ent.vx || 0) * __damp;
+  }
+
+  const __baseY = typeof __dc.bottomY === 'number' ? __dc.bottomY : __floor;
+  const __topY = typeof __dc.topY === 'number' ? __dc.topY : (__baseY - (__dc.maxLiftZ ?? 480));
+  const __maxZ = Math.max(0, Math.min(__dc.maxLiftZ ?? 480, __baseY - __topY));
+  if ((ent.z || 0) > __maxZ) {
+    ent.z = __maxZ;
+    if (typeof ent.vz === 'number' && ent.vz > 0) ent.vz = -ent.vz * __bounce;
+  }
+}
+
+
+function __findWalkableLanding(x, y, featherPx = 10) {
+  if (typeof state === 'undefined' || !state.tiles || typeof worldToTile !== 'function' || typeof tileToWorld !== 'function') {
+    return { x, y };
+  }
+  const base = worldToTile(x, y);
+  if (state.tiles.get(base.tx + ',' + base.ty) === 'walk') return { x, y };
+
+  let best = null;
+  let bestDist = Infinity;
+  for (let dy = -1; dy <= 1; dy++) {
+    for (let dx = -1; dx <= 1; dx++) {
+      const tx = base.tx + dx, ty = base.ty + dy;
+      if (state.tiles.get(tx + ',' + ty) !== 'walk') continue;
+      const c = tileToWorld(tx, ty);
+      const d = Math.hypot(x - c.x, y - c.y);
+      if (d < bestDist) { bestDist = d; best = { x: c.x, y: c.y }; }
+    }
+  }
+  if (best && bestDist <= Math.max(featherPx, 36)) return best;
+  return state.player?._lastWalkPos ? { ...state.player._lastWalkPos } : { x, y };
+}
+
 // physics-modes.js — Pluggable physics state extensions for any Blueprint entity.
 
 const PHYSICS_MODES = {
@@ -5,6 +67,19 @@ const PHYSICS_MODES = {
   grounded: {
     enter(ent) {
       ent.vx = 0; ent.vy = 0; ent.vz = 0;
+        if (ent === state.player) {
+          const __land = __findWalkableLanding(ent.x, ent._floorY ?? ent.y, params.landFeatherPx ?? 12); // __walkLandingGuard
+          ent.x = __land.x;
+          ent.y = __land.y;
+          ent._floorY = __land.y;
+        }
+        if (Math.abs(ent.vx || 0) < 8 && Math.abs(ent.vy || 0) < 8) {
+          ent.vx = 0; ent.vy = 0;
+          if (ent === state.player) {
+            ent.state = 'idle'; // settled
+            ent.animState = 'idle';
+          }
+        }
       ent.z = 0;
     },
     update(ent) {
@@ -62,6 +137,35 @@ const PHYSICS_MODES = {
       ent.x = wx;
       ent.y = Math.min(ent._floorY, wy);
       ent.z = Math.max(0, ent._floorY - ent.y);
+      // __applyDragClampBox: enforce room-locked box on jester while held
+      if (ent === state.player && typeof state !== 'undefined' && state.dragClamp && state.dragClamp.enabled) {
+        const __dc = state.dragClamp;
+        if (typeof __dc.minX === 'number') ent.x = Math.max(__dc.minX, ent.x);
+        if (typeof __dc.maxX === 'number') ent.x = Math.min(__dc.maxX, ent.x);
+        if (typeof __dc.bottomY === 'number' && typeof ent._floorY === 'number') {
+          ent._floorY = Math.min(__dc.bottomY, ent._floorY);
+        }
+        if (typeof __dc.topY === 'number' && typeof ent._floorY === 'number') {
+          ent._floorY = Math.max(__dc.topY, ent._floorY);
+        }
+        const __baseY = typeof __dc.bottomY === 'number' ? __dc.bottomY : (ent._floorY ?? ent.y);
+        const __topY = typeof __dc.topY === 'number' ? __dc.topY : (__baseY - (__dc.maxLiftZ ?? 480));
+        const __roomMaxZ = Math.max(0, __baseY - __topY);
+        const __capZ = Math.min(
+          typeof __dc.maxLiftZ === 'number' ? __dc.maxLiftZ : (params.maxLiftZ ?? 480),
+          __roomMaxZ
+        );
+        if (typeof ent._floorY === 'number') {
+          ent._floorY = Math.max(__topY, Math.min(__baseY, ent._floorY));
+          ent.y = ent._floorY;
+        }
+        if (ent.z > __capZ) {
+          ent.z = __capZ;
+        }
+        if ((ent.y - (ent.z || 0)) < __topY) {
+          ent.z = Math.max(0, ent.y - __topY);
+        }
+      }
 
       const speed = Math.hypot(ent._cursorVx, ent._cursorVy);
       const deadzone = params.moveDeadzone ?? 35;
@@ -119,6 +223,7 @@ const PHYSICS_MODES = {
 
       const prevX = ent.x, prevY = ent.y;
       ent.x += (ent.vx || 0) * dt;
+      __applyBoxWallBounce(ent, params);
       ent.y += (ent.vy || 0) * dt;
 
       // Bounce off calibrated 4-corner floor bounds if calibration exists
@@ -164,3 +269,14 @@ const PHYSICS_MODES = {
     }
   }
 };
+
+      // __hardTopCeiling: prevent jester visual/z apex from passing above dragClamp.topY
+      if (ent === state.player && typeof state !== 'undefined' && state.dragClamp && state.dragClamp.enabled) {
+        const __dc = state.dragClamp;
+        const __floor = typeof ent._floorY === 'number' ? ent._floorY : ent.y;
+        const __liftCap = typeof __dc.maxLiftZ === 'number' ? __dc.maxLiftZ : 480;
+        if ((ent.z || 0) > __liftCap) ent.z = __liftCap;
+        if (typeof __dc.topY === 'number' && (__floor - (ent.z || 0)) < __dc.topY) {
+          ent.z = Math.max(0, __floor - __dc.topY);
+        }
+      }

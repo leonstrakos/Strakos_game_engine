@@ -366,9 +366,19 @@ function loop(now) {
       if (!isColliding(nx, state.player.y)) state.player.x = nx;
       if (!isColliding(state.player.x, ny)) state.player.y = ny;
       state.player.bob += dt * (isRunning ? 20 : 14);
+      if (!editorGrabbedEntity && (state.player.z || 0) <= 1) {
+        state.player._floorY = state.player.y;
+        if (typeof worldToTile === 'function' && state.tiles?.get) {
+          const __t = worldToTile(state.player.x, state.player.y);
+          if (state.tiles.get(__t.tx + ',' + __t.ty) === 'walk') {
+            state.player._lastWalkPos = { x: state.player.x, y: state.player.y };
+          }
+        }
+      }
     } else if (!editorGrabbedEntity) {
       state.player.animState = 'idle';
       state.player.bob = 0;
+      if (!editorGrabbedEntity && (state.player.z || 0) <= 1) state.player._floorY = state.player.y; // grounded sync
     }
 
     if (typeof updateAllEntities === 'function') updateAllEntities(dt);
@@ -457,10 +467,10 @@ canvas.addEventListener('mousedown', (e) => {
     // 3) DIRECT FALLBACK: Grab jester using actual animated sprite size (handles upscaled sprites!)
     const img = (typeof getActivePlayerSprite === 'function' ? getActivePlayerSprite() : null) || state.player.sprite;
     const sc = state.player.scale || 1;
-    const w = (img?.width || 180) * sc;
-    const h = (img?.height || 310) * sc;
+    const w = (img?.width || 180) * sc * 0.55;
+    const h = (img?.height || 310) * sc * 0.85;
     const wx = state.pointer.wx, wy = state.pointer.wy;
-    const px = state.player.x, py = state.player.y;
+    const px = state.player.x, py = state.player.y - (state.player.z || 0);
 
     if (wx >= px - w / 2 && wx <= px + w / 2 && wy >= py - h && wy <= py + 12) {
       editorGrabbedEntity = state.player;
@@ -469,7 +479,7 @@ canvas.addEventListener('mousedown', (e) => {
       state.player.animTime = 0;
       state.player._floorY = state.player.y;
       state.player._grabOffX = px - wx;
-      state.player._grabOffY = py - wy;
+      state.player._grabOffY = (state.player.y - (state.player.z || 0)) - wy;
       return;
     }
 
@@ -633,7 +643,6 @@ canvas.addEventListener('mousemove', (e) => {
         triggerEntityEvent(editorGrabbedEntity, bp, 'drag_stop');
       }
       scheduleDragStopCheck();
-      triggerEntityEvent(editorGrabbedEntity, bp, 'drag');
     }
     return;
   }
@@ -693,6 +702,20 @@ window.addEventListener('mouseup', () => {
     const ent = editorGrabbedEntity;
     const bp = ENTITY_BLUEPRINTS[ent.blueprintId || 'jester'];
     editorGrabbedEntity = null;
+    if (ent === state.player && (ent.z || 0) > 2) {
+      if (typeof ent._floorY === 'number') {
+        ent.y = ent._floorY;
+      }
+      ent.vy = 0;
+      if (bp && typeof enterEntityState === 'function' && bp.states?.thrown) {
+        enterEntityState(ent, bp, 'thrown', {
+          vx: ent._cursorVx || 0,
+          vy: 0
+        });
+      }
+      if (typeof saveEntitiesState === 'function') saveEntitiesState();
+      return;
+    }
     if (bp) {
       if (typeof checkPerchSnap === 'function' && checkPerchSnap(ent, bp)) {
         // snapped to perch
@@ -881,7 +904,7 @@ document.getElementById('btn-start-ysort').addEventListener('click', () => setTo
 
 document.getElementById('btn-pick-spawn').addEventListener('click', () => setTool('set_spawn'));
 document.getElementById('btn-respawn-side').addEventListener('click', () => {
-  state.player.x = state.spawn.x; state.player.y = state.spawn.y; state.player.targetX = null;
+  state.player.x = state.spawn.x; state.player.y = state.spawn.y; state.player._floorY = state.spawn.y; state.player.z = 0; state.player.vx = 0; state.player.vy = 0; state.player.vz = 0; state.player._cursorVx = 0; state.player._cursorVy = 0; state.player.state = 'idle'; state.player.animState = 'idle'; state.player.targetX = null; state.player.targetY = null;
   showToast('Player respawned at spawn point');
 });
 document.getElementById('btn-exit-play').addEventListener('click', () => setTool('pan'));
@@ -987,7 +1010,7 @@ document.getElementById('btn-clear-walls').addEventListener('click', () => { sta
 document.getElementById('btn-clear-mask').addEventListener('click', () => { maskCtx.clearRect(0, 0, MASK_SIZE, MASK_SIZE); pushHistory(); showToast('Mask cleared'); });
 
 document.getElementById('chk-cam-follow').addEventListener('change', e => state.followPlayer = e.target.checked);
-document.getElementById('btn-respawn').addEventListener('click', () => { state.player.x = state.spawn.x; state.player.y = state.spawn.y; state.player.targetX = null; });
+document.getElementById('btn-respawn').addEventListener('click', () => { state.player.x = state.spawn.x; state.player.y = state.spawn.y; state.player._floorY = state.spawn.y; state.player.z = 0; state.player.vx = 0; state.player.vy = 0; state.player.vz = 0; state.player._cursorVx = 0; state.player._cursorVy = 0; state.player.state = 'idle'; state.player.animState = 'idle'; state.player.targetX = null; state.player.targetY = null; });
 document.getElementById('player-speed').addEventListener('input', e => {
   const v = Math.max(20, Number(e.target.value) || 240);
   if (state.player.moveMode === 'run') state.player.runSpeed = v;

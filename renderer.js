@@ -1,3 +1,32 @@
+
+function __drawRoomClampOverlay(c) { // __drawRoomClampOverlay
+  if (typeof state === 'undefined' || state.tool !== 'play' || !state.dragClamp || !state.dragClamp.enabled) return;
+  const dc = state.dragClamp;
+  const fallbackX = state.player?.x ?? 0;
+  const fallbackY = state.player?._floorY ?? state.player?.y ?? 0;
+  const leftX = typeof dc.minX === 'number' ? dc.minX : fallbackX - 520;
+  const rightX = typeof dc.maxX === 'number' ? dc.maxX : fallbackX + 520;
+  const baseY = typeof dc.bottomY === 'number' ? dc.bottomY : fallbackY;
+  const liftZ = typeof dc.maxLiftZ === 'number' ? dc.maxLiftZ : 480;
+  const topY = typeof dc.topY === 'number' ? dc.topY : (baseY - liftZ);
+
+  c.save();
+  c.strokeStyle = 'rgba(245, 158, 11, 0.95)';
+  c.fillStyle = 'rgba(245, 158, 11, 0.08)';
+  c.lineWidth = 2;
+  c.setLineDash([7, 4]);
+  c.fillRect(leftX, topY, rightX - leftX, Math.max(12, baseY - topY));
+  c.strokeRect(leftX, topY, rightX - leftX, Math.max(12, baseY - topY));
+
+  c.strokeStyle = 'rgba(16, 185, 129, 0.95)';
+  c.setLineDash([]);
+  c.beginPath();
+  c.moveTo(leftX, baseY);
+  c.lineTo(rightX, baseY);
+  c.stroke();
+  c.restore();
+}
+
 // renderer.js — Canvas rendering for map layers, grid, walls, spawn, camera box, Y-Sort, and player
 
 function resizeCanvas() {
@@ -255,12 +284,53 @@ function drawPlayer(c) {
   const activeImg = getActivePlayerSprite();
   if (activeImg && activeImg.complete) {
     c.save();
+    const __z = p.z || 0;
     const __ao = p._drawnAnim || {};
-    c.translate(Math.round(p.x + (__ao.offsetX || 0)), Math.round(p.y + Math.sin(p.bob) * 1.5 + (__ao.offsetY || 0)));
+    // Shadow stays pinned on the floor at (p.x, p.y) and shrinks with height z
+    // Crisp pixelated shadow: stays under feet when grounded, stays on floor when lifted
+    const __isAir = __z > 1 || (typeof editorGrabbedEntity !== 'undefined' && editorGrabbedEntity === p);
+    const __shY = Math.round(__isAir ? (p._floorY ?? p.y) : p.y);
+    const __shZ = __isAir ? Math.max(0, __z) : 0;
+    const __shScale = Math.max(0.35, 1 - __shZ / 360);
+    const __px = 4; // pixel block size for crisp retro look
+    const __rx = Math.max(2, Math.round((26 * __shScale) / __px));
+    const __ry = Math.max(1, Math.round((10 * __shScale) / __px));
+    c.save();
+    c.fillStyle = 'rgba(10, 12, 22, 0.55)';
+    const __sx = Math.round(p.x / __px) * __px;
+    const __sy = Math.round(__shY / __px) * __px;
+    for (let gy = -__ry; gy <= __ry; gy++) {
+      for (let gx = -__rx; gx <= __rx; gx++) {
+        const d = (gx * gx) / (__rx * __rx) + (gy * gy) / (__ry * __ry);
+        if (d <= 0.72 || (d <= 1.0 && ((gx + gy) & 1) === 0)) {
+          c.fillRect(__sx + gx * __px, __sy + gy * __px, __px, __px);
+        }
+      }
+    }
+    c.restore();
+    c.translate(Math.round(p.x + (__ao.offsetX || 0)), Math.round(p.y - __z + Math.sin(p.bob) * 1.5 + (__ao.offsetY || 0)));
     c.scale(p.scale * p.facing, p.scale);
     c.imageSmoothingEnabled = false;
     c.drawImage(activeImg, -activeImg.width / 2, -activeImg.height);
     c.restore();
+    // Live clickable hitbox preview (toggle in Console: window.showPlayHitboxes = false)
+    if (window.showPlayHitboxes !== false && state.tool === 'play') {
+      const __sc = p.scale || 1;
+      const __hw = activeImg.width * __sc * 0.55;
+      const __hh = activeImg.height * __sc * 0.85;
+      const __hy = p.y - __z;
+      c.save();
+      c.strokeStyle = 'rgba(250, 204, 21, 0.85)';
+      c.fillStyle = 'rgba(250, 204, 21, 0.10)';
+      c.lineWidth = 1.5;
+      c.setLineDash([4, 3]);
+      c.fillRect(Math.round(p.x - __hw / 2), Math.round(__hy - __hh), Math.round(__hw), Math.round(__hh + 4));
+      c.strokeRect(Math.round(p.x - __hw / 2), Math.round(__hy - __hh), Math.round(__hw), Math.round(__hh + 4));
+      c.setLineDash([]);
+      c.fillStyle = '#fde047';
+      c.beginPath(); c.arc(Math.round(p.x), Math.round(p.y), 3, 0, Math.PI * 2); c.fill();
+      c.restore();
+    }
     return;
   }
   c.save();
@@ -281,7 +351,7 @@ function drawPlayer(c) {
   c.fillStyle = '#1e3a8a'; c.fillRect(2, -30 + by, 6, 4);
   c.fillStyle = '#f8fafc'; c.fillRect(-2, -32 + by, 4, 5);
   c.fillStyle = '#f59e0b'; c.fillRect(-10, -28 + by, 2, 2); c.fillRect(8, -28 + by, 2, 2);
-  c.restore();
+c.restore();
 }
 
 function renderForegroundOcclusion(zonesBehind) {
@@ -394,6 +464,7 @@ function render() {
   if (isPlay) {
     const zonesBehind = state.ysortZones.filter(z => isPlayerBehindZone(state.player.x, state.player.y, z));
     drawPlayer(ctx);
+  if (typeof __drawRoomClampOverlay === 'function') __drawRoomClampOverlay(typeof ctx !== 'undefined' ? ctx : c);
     renderForegroundOcclusion(zonesBehind);
 
     const statusEl = document.getElementById('stat-ysort-live');
