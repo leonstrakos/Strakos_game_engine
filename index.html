@@ -263,9 +263,21 @@
           </div>
           <div id="ysort-list" class="list-box scroll-thin">
             <div class="empty-msg">No Y-Sort zones yet.</div>
+                    <div id="bp-boxwalls-panel" style="display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-top:4px;padding-top:6px;border-top:1px solid var(--border);">
+            <button type="button" class="btn btn-solid" id="btn-add-boxwall" style="flex:1;justify-content:center;font-size:10.5px;" onclick="window.startBoxWallTool && window.startBoxWallTool()">+ 4-Click Wall</button>
+            <button type="button" class="btn btn-solid btn-danger" id="btn-clear-boxwalls" style="justify-content:center;font-size:10.5px;" onclick="window.clearBoxWalls && window.clearBoxWalls()">Clear Walls</button>
           </div>
         </div>
+        </div>
       </details>
+      <!-- 6b. PHYSICS TUNER (Docked in Sidebar) -->
+      <details open class="panel-section" id="physics-tuner-section">
+        <summary class="section-title">
+          <span>Physics Tuner</span>
+        </summary>
+        <div class="section-body" id="physics-sidebar-mount"></div>
+      </details>
+
 
       <!-- 7. PLAYER SANDBOX & ANIMATIONS -->
       <details open class="panel-section">

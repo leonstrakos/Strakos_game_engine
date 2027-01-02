@@ -12,7 +12,7 @@ const ENTITY_BLUEPRINTS = {
   jester: {
     hitboxes: {
       head:        { x: -12, y: -48, w: 24, h: 16 },
-      body:        { x: -14, y: -32, w: 28, h: 24 },
+      body:        { x: -14, y: -32, w: 28, h: 20 },
       wrist_left:  { x: -22, y: -28, w: 10, h: 12 },
       wrist_right: { x: 12,  y: -28, w: 10, h: 12 },
       feet:        { x: -12, y: -8,  w: 24, h: 10 }
@@ -64,7 +64,7 @@ const ENTITY_BLUEPRINTS = {
 
   ball: {
     hitboxes: {
-      body: { x: -12, y: -24, w: 24, h: 24 }
+      body: { x: -12, y: -24, w: 24, h: 20 }
     },
     states: {
       idle: { anim: 'idle', physics: 'grounded' },

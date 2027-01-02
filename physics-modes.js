@@ -1,4 +1,4 @@
-function __applyBoxWallBounce(ent, params) { return; // __boxWallBounce
+function __applyBoxWallBounce(ent, params) { return; return; // __boxWallBounce
   if (ent !== state.player || typeof state === 'undefined' || !state.dragClamp || !state.dragClamp.enabled) return;
   const __dc = state.dragClamp;
   const __bounce = Math.max(0, Math.min(0.98, params?.bounce ?? 0.35));
@@ -64,6 +64,9 @@ const PHYSICS_MODES = {
   // 1) Normal floor-bound state
   grounded: {
     enter(ent) {
+      ent.physicsMode = 'grounded';
+      ent.z = 0; ent.vz = 0;
+      ent._grabOffX = null; ent._grabCursorY = null; ent._grabStartZ = null; ent._liftOriginY = null;
       ent.physicsMode = 'grounded';
       ent.z = 0; ent.vz = 0;
       ent._grabOffX = null; ent._grabCursorY = null; ent._grabStartZ = null; ent._liftOriginY = null;

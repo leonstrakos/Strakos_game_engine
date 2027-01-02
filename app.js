@@ -190,35 +190,28 @@ function drawBoxWallsOverlay(c) {
 }
 
 function drawSimMarkersOverlay(c) {
-  if (typeof ensureLivingCastleState !== 'function') return;
+  if (typeof ensureLivingCastleState !== "function") return;
   const w = ensureLivingCastleState();
   if (!w || !w.markers) return;
   const markers = Object.values(w.markers);
   if (!markers.length) return;
-
-  const pad = 12, mw = 176, mh = 112;
+  const pad = 12, mw = 186, mh = 116;
   const mx = c.canvas.width - mw - pad;
   const my = c.canvas.height - mh - pad;
-
   c.save();
-  c.fillStyle = 'rgba(15, 23, 42, 0.84)';
-  c.strokeStyle = 'rgba(148, 163, 184, 0.5)';
+  c.fillStyle = "rgba(15, 23, 42, 0.86)";
+  c.strokeStyle = "rgba(148, 163, 184, 0.5)";
   c.lineWidth = 1;
-  c.fillRect(mx, my, mw, mh);
-  c.strokeRect(mx, my, mw, mh);
-
-  c.font = 'bold 9px monospace';
-  c.textAlign = 'left';
-  for (const m of markers) {
+  c.fillRect(mx, my, mw, mh); c.strokeRect(mx, my, mw, mh);
+  c.font = "bold 9px monospace"; c.textAlign = "left";
+  markers.forEach((m, idx) => {
     const px = mx + mw * 0.5 + Math.max(-0.42, Math.min(0.42, (m.x || 0) / 1600)) * mw;
-    const py = my + mh * 0.5 + Math.max(-0.42, Math.min(0.42, (m.y || 0) / 1000)) * mh;
-    c.beginPath();
-    c.arc(px, py, 3, 0, Math.PI * 2);
-    c.fillStyle = '#c084fc';
-    c.fill();
-    c.fillStyle = '#f3e8ff';
-    c.fillText(String(m.label || m.id || '').slice(0, 14), px + 5, py + 3);
-  }
+    const py = my + 14 + (idx % 6) * 15;
+    c.beginPath(); c.arc(px, py, 3, 0, Math.PI * 2);
+    c.fillStyle = "#c084fc"; c.fill();
+    c.fillStyle = "#f3e8ff";
+    c.fillText(String(m.label || m.id || "").slice(0, 16), px + 6, py + 3);
+  });
   c.restore();
 }
 
@@ -1151,7 +1144,8 @@ document.getElementById('btn-export-json').addEventListener('click', () => {
       runSpeed: state.player.runSpeed,
       moveMode: state.player.moveMode
     },
-    blueprints: typeof ENTITY_BLUEPRINTS !== 'undefined' ? ENTITY_BLUEPRINTS : undefined,
+    blueprints: typeof ENTITY_BLUEPRINTS !== "undefined" ? ENTITY_BLUEPRINTS : undefined,
+    physics: { boxWalls: state.boxWalls || [], dragClamp: state.dragClamp || null },
     world: typeof ensureLivingCastleState === 'function' ? ensureLivingCastleState() : undefined,
     animations: serializeAnimations(),
     vertexOffsets: Array.from(state.vertexOffsets.entries()).map(([k, v]) => ({ key: k, dx: v.dx, dy: v.dy })),
@@ -1182,6 +1176,7 @@ document.getElementById('input-import-json').addEventListener('change', e => {
         Object.assign(ENTITY_BLUEPRINTS, d.blueprints);
         if (typeof renderBlueprintPanel === 'function') renderBlueprintPanel();
       }
+      if (d.physics) { state.boxWalls = Array.isArray(d.physics.boxWalls) ? d.physics.boxWalls : []; if (d.physics.dragClamp && state.dragClamp) Object.assign(state.dragClamp, d.physics.dragClamp, { enabled: false }); }
       if (d.world) {
         state.world = typeof normalizeLivingCastleState === 'function' ? normalizeLivingCastleState(d.world) : d.world;
         if (typeof saveLivingCastleWorld === 'function') saveLivingCastleWorld();
@@ -1310,7 +1305,7 @@ window.addEventListener('load', () => {
     try { restoreSnapshot(JSON.parse(saved)); showToast('Restored autosaved session'); } catch (e) {}
   }
 
-  if (state.dragClamp) state.dragClamp.enabled = false;
+  if (state.dragClamp) state.false = false;
   if (typeof loadLivingCastleWorld === 'function') loadLivingCastleWorld();
   injectDynamicCastleUI();
 
@@ -1484,7 +1479,7 @@ window.addEventListener('load', () => {
 window.startBoxWallTool = function () {
   if (typeof ensureBoxWalls === 'function') ensureBoxWalls();
   state.boxWallDraft = [];
-  if (state.dragClamp) state.dragClamp.enabled = false;
+  if (state.dragClamp) state.false = false;
   setTool('box_wall');
   if (typeof showToast === 'function') showToast('Box Wall: klikni 4 točke na podu');
 };

@@ -233,7 +233,7 @@ function drawEntitiesYSorted(c) {
         c.fill();
       }
 
-      if (ent.simId) {
+      if (false && ent.simId) {
         const r = ent.radius || 10;
         c.font = 'bold 9px monospace';
         c.textAlign = 'center';

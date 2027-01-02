@@ -54,7 +54,7 @@ function syncSimWorldToRuntimeEntities(world) {
 
   // Jester je JEDAN (tvoj Tamagotchi) — simulacija ga NE spawna kao drugog NPC-a.
   // Samo goblet (world object) sinkroniziramo kao objekt ako postoji.
-  if (gobletWorld) {
+  if (false && gobletWorld) {
     let gEnt = state.entities.find(e => e.simId === 'goblet' || e.id === 'sim_goblet');
     if (!gEnt) {
       const m = markers[gobletWorld.room || 'throne_hall'] || { x: 0, y: -40 };
