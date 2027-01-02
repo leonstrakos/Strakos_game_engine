@@ -130,6 +130,30 @@ function rotateViewAngle(delta) {
     if (idx !== -1) ent.dir = COMPASS_DIRS[(idx - delta + 8) % 8];
   }
 
+  if (Array.isArray(state.boxWalls)) {
+    for (const wall of state.boxWalls) {
+      if (!wall || !Array.isArray(wall.pts)) continue;
+      wall.pts = wall.pts.map(pt => {
+        const t = calibWorldToTile(pt.x, pt.y, oldAngle);
+        const w = calibTileToWorld(t.tx, t.ty, newAngle);
+        return { x: Math.round(w.x), y: Math.round(w.y) };
+      });
+      const xs = wall.pts.map(pt => pt.x);
+      const ys = wall.pts.map(pt => pt.y);
+      wall.minX = Math.min(...xs);
+      wall.maxX = Math.max(...xs);
+      wall.topY = Math.min(...ys);
+      wall.bottomY = Math.max(...ys);
+    }
+  }
+  if (Array.isArray(state.boxWallDraft) && state.boxWallDraft.length) {
+    state.boxWallDraft = state.boxWallDraft.map(pt => {
+      const t = calibWorldToTile(pt.x, pt.y, oldAngle);
+      const w = calibTileToWorld(t.tx, t.ty, newAngle);
+      return { x: Math.round(w.x), y: Math.round(w.y) };
+    });
+  }
+
   state.viewAngle = newAngle;
   showToast(`View angle: ${newAngle * 45}° (${COMPASS_DIRS[newAngle]})`);
 }

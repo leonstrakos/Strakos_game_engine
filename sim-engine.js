@@ -41,48 +41,27 @@ function syncWorldStatsFromRooms(world) {
     world.stats.tension = Math.round(world.rooms.throne_hall.tension);
   }
 }
-
 function syncSimWorldToRuntimeEntities(world) {
   if (typeof state === 'undefined' || typeof ensureEntitiesState !== 'function' || typeof createEntity !== 'function') return;
   ensureEntitiesState();
 
   const markers = world.markers || {};
-  const jesterWorld = world.entities?.jester;
   const gobletWorld = world.objects?.goblet;
 
-  // Ensure a visual sim marker entity for jester (separate from controllable state.player)
-  if (jesterWorld && markers[jesterWorld.room]) {
-    const m = markers[jesterWorld.room];
-    let jEnt = state.entities.find(e => e.simId === 'jester');
-    if (!jEnt) {
-      jEnt = createEntity({
-        id: 'sim_jester',
-        type: 'prop',
-        blueprintId: 'prop',
-        x: m.x,
-        y: m.y,
-        z: 0,
-        radius: 11,
-        color: '#facc15'
-      });
-      jEnt.simId = 'jester';
-      state.entities.push(jEnt);
-    }
-    if (!jEnt._dragging) {
-      jEnt.x += (m.x - jEnt.x) * 0.25;
-      jEnt.y += (m.y - jEnt.y) * 0.25;
-    }
-  }
+  // Ukloni eventualni stari dupli sim_jester ako je ostao u localStorage
+  const dupIdx = state.entities.findIndex(e => e.id === 'sim_jester');
+  if (dupIdx !== -1) state.entities.splice(dupIdx, 1);
 
-  // Ensure a visual sim marker entity for goblet
+  // Jester je JEDAN (tvoj Tamagotchi) — simulacija ga NE spawna kao drugog NPC-a.
+  // Samo goblet (world object) sinkroniziramo kao objekt ako postoji.
   if (gobletWorld) {
-    let gEnt = state.entities.find(e => e.simId === 'goblet');
+    let gEnt = state.entities.find(e => e.simId === 'goblet' || e.id === 'sim_goblet');
     if (!gEnt) {
       const m = markers[gobletWorld.room || 'throne_hall'] || { x: 0, y: -40 };
       gEnt = createEntity({
         id: 'sim_goblet',
         type: 'prop',
-        blueprintId: 'prop',
+        blueprintId: 'goblet',
         x: m.x,
         y: m.y,
         z: 6,
@@ -93,19 +72,15 @@ function syncSimWorldToRuntimeEntities(world) {
       state.entities.push(gEnt);
     }
 
-    if (gobletWorld.stolen) {
-      const jEnt = state.entities.find(e => e.simId === 'jester');
-      if (jEnt) {
-        gEnt.x += (jEnt.x + 14 - gEnt.x) * 0.35;
-        gEnt.y += (jEnt.y - 12 - gEnt.y) * 0.35;
-      }
-    } else {
+    if (!gEnt._dragging && !gobletWorld.stolen) {
       const m = markers[gobletWorld.room || 'throne_hall'] || { x: 0, y: -40 };
       gEnt.x += (m.x - gEnt.x) * 0.25;
       gEnt.y += (m.y - gEnt.y) * 0.25;
     }
   }
 }
+
+
 
 function scoreEntityAction(world, ent) {
   const candidates = [];
@@ -162,6 +137,7 @@ function scoreEntityAction(world, ent) {
   candidates.sort((a, b) => b.score - a.score);
   return candidates[0] || { id: 'idle', room: ent.room, node: ent.node, score: 0 };
 }
+
 
 function applyConsequence(world, actor, action) {
   const kitchen = world.rooms.kitchen;

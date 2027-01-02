@@ -1,6 +1,14 @@
 // blueprints.js — Data-driven entity hitboxes, states, physics modes, rule transitions & Sim effects
 
 const ENTITY_BLUEPRINTS = {
+  goblet: {
+    id: 'goblet',
+    label: 'Goblet',
+    radius: 14,
+    defaultMode: 'grounded',
+    hitboxes: [{ name: 'body', x: -12, y: -24, w: 24, h: 24 }],
+    rules: []
+  },
   jester: {
     hitboxes: {
       head:        { x: -12, y: -48, w: 24, h: 16 },

@@ -1,3 +1,38 @@
+
+function ensureBoxWalls() {
+  if (typeof state === 'undefined') return [];
+  if (!Array.isArray(state.boxWalls)) state.boxWalls = [];
+  if (!Array.isArray(state.boxWallDraft)) state.boxWallDraft = [];
+  return state.boxWalls;
+}
+
+function addBoxWallFrom4Clicks(pts) {
+  if (!Array.isArray(pts) || pts.length !== 4) return null;
+  const xs = pts.map(pt => pt.x);
+  const ys = pts.map(pt => pt.y);
+  const wall = {
+    pts: pts.map(pt => ({ x: Math.round(pt.x), y: Math.round(pt.y) })),
+    minX: Math.min(...xs),
+    maxX: Math.max(...xs),
+    topY: Math.min(...ys),
+    bottomY: Math.max(...ys)
+  };
+  ensureBoxWalls().push(wall);
+  return wall;
+}
+
+function getBoxWallClampAt(x, y, liftOriginY) {
+  const walls = ensureBoxWalls();
+  if (!walls.length) return null;
+  const hit = walls.filter(w => Array.isArray(w.pts) && w.pts.length >= 3 && pointInPolygon(x, y, w.pts));
+  if (!hit.length) return null;
+  const minX = Math.min(...hit.map(w => w.minX));
+  const maxX = Math.max(...hit.map(w => w.maxX));
+  const topY = Math.min(...hit.map(w => w.topY));
+  const bottomY = Math.max(...hit.map(w => w.bottomY));
+  return { minX, maxX, topY, bottomY };
+}
+
 // geometry.js — Coordinate math, isometric grid basis, collisions, and Y-Sort depth
 
 function screenToWorld(sx, sy) {
@@ -133,6 +168,16 @@ function isColliding(nx, ny) {
     for (let i = 0; i < poly.length; i++) {
       const a = poly[i], b = poly[(i + 1) % poly.length];
       if (distToSegment(nx, ny, a.x, a.y, b.x, b.y) < r) return true;
+    }
+  }
+  if (Array.isArray(state.boxWalls)) {
+    for (const wall of state.boxWalls) {
+      if (!wall || !Array.isArray(wall.pts) || wall.pts.length < 3) continue;
+      if (pointInPolygon(nx, ny, wall.pts)) return true;
+      for (let i = 0; i < wall.pts.length; i++) {
+        const a = wall.pts[i], b = wall.pts[(i + 1) % wall.pts.length];
+        if (distToSegment(nx, ny, a.x, a.y, b.x, b.y) < r) return true;
+      }
     }
   }
   return false;

@@ -1,5 +1,4 @@
-
-function __applyBoxWallBounce(ent, params) { // __boxWallBounce
+function __applyBoxWallBounce(ent, params) { return; // __boxWallBounce
   if (ent !== state.player || typeof state === 'undefined' || !state.dragClamp || !state.dragClamp.enabled) return;
   const __dc = state.dragClamp;
   const __bounce = Math.max(0, Math.min(0.98, params?.bounce ?? 0.35));
@@ -37,7 +36,6 @@ function __applyBoxWallBounce(ent, params) { // __boxWallBounce
   }
 }
 
-
 function __findWalkableLanding(x, y, featherPx = 10) {
   if (typeof state === 'undefined' || !state.tiles || typeof worldToTile !== 'function' || typeof tileToWorld !== 'function') {
     return { x, y };
@@ -66,21 +64,18 @@ const PHYSICS_MODES = {
   // 1) Normal floor-bound state
   grounded: {
     enter(ent) {
+      ent.physicsMode = 'grounded';
+      ent.z = 0; ent.vz = 0;
+      ent._grabOffX = null; ent._grabCursorY = null; ent._grabStartZ = null; ent._liftOriginY = null;
       ent.vx = 0; ent.vy = 0; ent.vz = 0;
-        if (ent === state.player) {
-          const __land = __findWalkableLanding(ent.x, ent._floorY ?? ent.y, params.landFeatherPx ?? 12); // __walkLandingGuard
-          ent.x = __land.x;
-          ent.y = __land.y;
-          ent._floorY = __land.y;
-        }
-        if (Math.abs(ent.vx || 0) < 8 && Math.abs(ent.vy || 0) < 8) {
-          ent.vx = 0; ent.vy = 0;
-          if (ent === state.player) {
-            ent.state = 'idle'; // settled
-            ent.animState = 'idle';
-          }
-        }
-      ent.z = 0;
+      if (ent === state.player) {
+        const __land = __findWalkableLanding(ent.x, ent._floorY ?? ent.y, 12);
+        ent.x = __land.x;
+        ent._floorY = Math.max(ent._floorY ?? ent.y, __land.y);
+        ent.y = ent._floorY;
+        ent.state = 'idle';
+        ent.animState = 'idle';
+      }
     },
     update(ent) {
       ent.z = 0;
@@ -99,7 +94,6 @@ const PHYSICS_MODES = {
       if (dt <= 0) return;
       const dx = wx - ent._lastX;
       const dy = wy - ent._lastY;
-      const __isDownDrag = dy > 5; // Guardrail: require >5px downward movement
       ent._cursorVx = ent._cursorVx * 0.6 + (dx / dt) * 0.4;
       ent._cursorVy = ent._cursorVy * 0.6 + (dy / dt) * 0.4;
       ent._lastX = wx; ent._lastY = wy;
@@ -117,58 +111,49 @@ const PHYSICS_MODES = {
     }
   },
 
-  // 3) Suspended in mid-air (directional drag anims, stop-to-settle, floor slam)
-    held_air: {
-      enter(ent, bp, params, ctx = {}) {
-        ent._floorY = ent._floorY ?? ent.y;
-        ent._lastX = ctx.wx ?? ent.x;
-        ent._lastY = ctx.wy ?? ent.y;
-        ent._cursorVx = 0; ent._cursorVy = 0;
-        ent._stopTimer = 0;
-        if (ent === state.player && typeof recordPlayerIntervention === 'function') {
-          recordPlayerIntervention('grabbed', 'held_air');
-        }
-      },
+  // 3) Suspended in mid-air (smooth Z lift, directional drag anims, stop-to-settle, floor slam)
+  held_air: {
+    enter(ent, bp, params, ctx = {}) {
+      ent._floorY = ent._floorY ?? ent.y;
+      ent._lastX = ctx.wx ?? ent.x;
+      ent._lastY = ctx.wy ?? ent.y;
+      ent._cursorVx = 0; ent._cursorVy = 0;
+      ent._grabCursorY = ctx.wy ?? ent.y;
+      ent._grabStartZ = Math.min(80, ent.z || 0);
+      if (typeof logEntityPhysics === 'function') logEntityPhysics(ent, 'GRAB');
+      ent._stopTimer = 0;
+      if (ent === state.player && typeof recordPlayerIntervention === 'function') {
+        recordPlayerIntervention('grabbed', 'held_air');
+      }
+    },
     pointerMove(ent, bp, params, wx, wy, dt) {
       if (dt <= 0) return;
-      const dx = wx - ent._lastX;
-      const dy = wy - ent._lastY;
-      ent._cursorVx = ent._cursorVx * 0.6 + (dx / dt) * 0.4;
-      ent._cursorVy = ent._cursorVy * 0.6 + (dy / dt) * 0.4;
+      const moveDx = wx - ent._lastX;
+      const moveDy = wy - ent._lastY;
+      ent._cursorVx = ent._cursorVx * 0.6 + (moveDx / dt) * 0.4;
+      ent._cursorVy = ent._cursorVy * 0.6 + (moveDy / dt) * 0.4;
       ent._lastX = wx; ent._lastY = wy;
 
+      // Smooth Z lift relative to initial grab Y (no snap)
+      const grabDy = (ent._grabCursorY ?? wy) - wy;
+      const liftZ = Math.max(0, (ent._grabStartZ || 0) + grabDy);
+
       ent.x = wx;
-      ent.y = Math.min(ent._floorY, wy);
-      ent.z = Math.max(0, ent._floorY - ent.y);
-      // __applyDragClampBox: enforce room-locked box on jester while held
-      if (ent === state.player && typeof state !== 'undefined' && state.dragClamp && state.dragClamp.enabled) {
-        const __dc = state.dragClamp;
-        if (typeof __dc.minX === 'number') ent.x = Math.max(__dc.minX, ent.x);
-        if (typeof __dc.maxX === 'number') ent.x = Math.min(__dc.maxX, ent.x);
-        if (typeof __dc.bottomY === 'number' && typeof ent._floorY === 'number') {
-          ent._floorY = Math.min(__dc.bottomY, ent._floorY);
-        }
-        if (typeof __dc.topY === 'number' && typeof ent._floorY === 'number') {
-          ent._floorY = Math.max(__dc.topY, ent._floorY);
-        }
-        const __baseY = typeof __dc.bottomY === 'number' ? __dc.bottomY : (ent._floorY ?? ent.y);
-        const __topY = typeof __dc.topY === 'number' ? __dc.topY : (__baseY - (__dc.maxLiftZ ?? 480));
-        const __roomMaxZ = Math.max(0, __baseY - __topY);
-        const __capZ = Math.min(
-          typeof __dc.maxLiftZ === 'number' ? __dc.maxLiftZ : (params.maxLiftZ ?? 480),
-          __roomMaxZ
-        );
-        if (typeof ent._floorY === 'number') {
-          ent._floorY = Math.max(__topY, Math.min(__baseY, ent._floorY));
-          ent.y = ent._floorY;
-        }
-        if (ent.z > __capZ) {
-          ent.z = __capZ;
-        }
-        if ((ent.y - (ent.z || 0)) < __topY) {
-          ent.z = Math.max(0, ent.y - __topY);
-        }
+      ent.y = ent._floorY ?? ent.y;
+      ent.z = liftZ;
+
+      // Box-wall clamp + smooth Z lift from _liftOriginY (no diagonal snap)
+      const __liftBaseY = typeof ent._liftOriginY === 'number' ? ent._liftOriginY : (ent._floorY ?? ent.y);
+      const __boxClamp = (ent === state.player && typeof getBoxWallClampAt === 'function')
+        ? getBoxWallClampAt(ent.x, __liftBaseY, __liftBaseY)
+        : null;
+      const __dyFromOrigin = Math.max(0, __liftBaseY - wy);
+      const __maxLift = __boxClamp ? Math.max(40, __boxClamp.bottomY - __boxClamp.topY) : 9999;
+      ent.z = Math.max(0, Math.min(__maxLift, (ent._grabStartZ || 0) + __dyFromOrigin * 0.65));
+      if (__boxClamp) {
+        ent.x = Math.max(__boxClamp.minX, Math.min(__boxClamp.maxX, ent.x));
       }
+      ent.y = ent._floorY ?? __liftBaseY;
 
       const speed = Math.hypot(ent._cursorVx, ent._cursorVy);
       const deadzone = params.moveDeadzone ?? 35;
@@ -214,14 +199,15 @@ const PHYSICS_MODES = {
   },
 
   // 4) Free-falling / thrown 2.5D physics (gravity, floor bounce, calibrated room wall bounce)
-    ballistic: {
-      enter(ent, bp, params, ctx = {}) {
-        if (ctx.vx != null) ent.vx = ctx.vx * (params.throwScaleX ?? 0.45);
-        if (ctx.vy != null) ent.vz = -ctx.vy * (params.throwScaleZ ?? 0.35);
-        if (ent === state.player && typeof recordPlayerIntervention === 'function') {
-          recordPlayerIntervention('threw', 'ballistic');
-        }
-      },
+  ballistic: {
+    enter(ent, bp, params, ctx = {}) {
+      if (ctx.vx != null) ent.vx = ctx.vx * (params.throwScaleX ?? 0.45);
+      if (ctx.vy != null) ent.vz = -ctx.vy * (params.throwScaleZ ?? 0.35);
+      if (typeof logEntityPhysics === 'function') logEntityPhysics(ent, 'THROW');
+      if (ent === state.player && typeof recordPlayerIntervention === 'function') {
+        recordPlayerIntervention('threw', 'ballistic');
+      }
+    },
     update(ent, bp, dt, params) {
       const gravity = params.gravity ?? 650;
       const bounce = params.bounce ?? 0.45;

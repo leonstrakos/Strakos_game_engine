@@ -42,6 +42,22 @@ const HINTS = {
 let editorGrabbedEntity = null;
 let pendingSimMarkerId = null;
 
+
+function isPlayerAirLocked() {
+  if (typeof state === 'undefined' || !state.player) return false;
+  if (typeof editorGrabbedEntity !== 'undefined' && editorGrabbedEntity === state.player) return true;
+  const p = state.player;
+  const mode = p.physicsMode || 'grounded';
+  if (mode === 'held_air' || mode === 'held_wrist') return true;
+  if (mode === 'ballistic' && (p.z || 0) > 4 && Math.hypot(p.vx || 0, p.vz || 0) > 25) return true;
+  return false;
+}
+function guardPlayerMovement() {
+  if (!isPlayerAirLocked()) return false;
+  if (state.player) { state.player.targetX = null; state.player.targetY = null; }
+  return true;
+}
+
 function clearEditorCache() {
   localStorage.removeItem(AUTOSAVE_KEY);
   state.animations = createDefaultAnimations();
@@ -134,34 +150,74 @@ function injectSpeedAndCacheUI() {
   syncPlayerSpeedUI();
 }
 
+
+function drawBoxWallsOverlay(c) {
+  if (typeof state === 'undefined') return;
+  const walls = Array.isArray(state.boxWalls) ? state.boxWalls : [];
+  const draft = Array.isArray(state.boxWallDraft) ? state.boxWallDraft : [];
+  if (!walls.length && !draft.length) return;
+
+  c.save();
+  const lw = 1.5 / (state.camera?.zoom || 1);
+  for (const wall of walls) {
+    if (!wall || !Array.isArray(wall.pts) || wall.pts.length < 3) continue;
+    c.beginPath();
+    c.moveTo(wall.pts[0].x, wall.pts[0].y);
+    for (let i = 1; i < wall.pts.length; i++) c.lineTo(wall.pts[i].x, wall.pts[i].y);
+    c.closePath();
+    c.fillStyle = 'rgba(56, 189, 248, 0.14)';
+    c.strokeStyle = '#38bdf8';
+    c.lineWidth = lw;
+    c.fill();
+    c.stroke();
+  }
+  if (draft.length) {
+    c.beginPath();
+    c.moveTo(draft[0].x, draft[0].y);
+    for (let i = 1; i < draft.length; i++) c.lineTo(draft[i].x, draft[i].y);
+    c.strokeStyle = '#facc15';
+    c.lineWidth = lw;
+    c.stroke();
+    draft.forEach((pt, i) => {
+      c.beginPath();
+      c.arc(pt.x, pt.y, 4 / (state.camera?.zoom || 1), 0, Math.PI * 2);
+      c.fillStyle = '#facc15';
+      c.fill();
+      c.fillText('W' + (i + 1), pt.x + 5, pt.y - 4);
+    });
+  }
+  c.restore();
+}
+
 function drawSimMarkersOverlay(c) {
   if (typeof ensureLivingCastleState !== 'function') return;
   const w = ensureLivingCastleState();
   if (!w || !w.markers) return;
   const markers = Object.values(w.markers);
-  if (markers.length === 0) return;
+  if (!markers.length) return;
+
+  const pad = 12, mw = 176, mh = 112;
+  const mx = c.canvas.width - mw - pad;
+  const my = c.canvas.height - mh - pad;
 
   c.save();
+  c.fillStyle = 'rgba(15, 23, 42, 0.84)';
+  c.strokeStyle = 'rgba(148, 163, 184, 0.5)';
+  c.lineWidth = 1;
+  c.fillRect(mx, my, mw, mh);
+  c.strokeRect(mx, my, mw, mh);
+
+  c.font = 'bold 9px monospace';
+  c.textAlign = 'left';
   for (const m of markers) {
+    const px = mx + mw * 0.5 + Math.max(-0.42, Math.min(0.42, (m.x || 0) / 1600)) * mw;
+    const py = my + mh * 0.5 + Math.max(-0.42, Math.min(0.42, (m.y || 0) / 1000)) * mh;
     c.beginPath();
-    c.arc(m.x, m.y, 10, 0, Math.PI * 2);
-    c.fillStyle = 'rgba(168, 85, 247, 0.35)';
+    c.arc(px, py, 3, 0, Math.PI * 2);
+    c.fillStyle = '#c084fc';
     c.fill();
-    c.lineWidth = 2;
-    c.strokeStyle = '#c084fc';
-    c.stroke();
-
-    c.beginPath();
-    c.arc(m.x, m.y, 3, 0, Math.PI * 2);
-    c.fillStyle = '#f5d0fe';
-    c.fill();
-
-    c.font = 'bold 11px monospace';
-    c.textAlign = 'center';
-    c.fillStyle = '#0f172a';
-    c.fillText(m.label || m.id, m.x + 1, m.y - 14);
-    c.fillStyle = '#e9d5ff';
-    c.fillText(m.label || m.id, m.x, m.y - 15);
+    c.fillStyle = '#f3e8ff';
+    c.fillText(String(m.label || m.id || '').slice(0, 14), px + 5, py + 3);
   }
   c.restore();
 }
@@ -179,7 +235,7 @@ function setTool(tool) {
     state.player.targetX = null;
     state.player.targetY = null;
     state.player.animTime = 0;
-    editorGrabbedEntity = null;
+    if (editorGrabbedEntity) { editorGrabbedEntity._grabOffX = null; editorGrabbedEntity._grabCursorY = null; editorGrabbedEntity._grabStartZ = null; } editorGrabbedEntity = null;
     if (typeof ensureEntitiesState === 'function') ensureEntitiesState();
     if (!state.entities || state.entities.length === 0) {
       state.entities = [
@@ -214,7 +270,19 @@ function updateActionBar() {
   } else if (state.tool === 'ysort' && state.ysortDraft.step > 0) {
     bar.style.display = 'flex';
     txt.textContent = `Y-Sort Step ${state.ysortDraft.step}/3`;
-  } else if (state.tool === 'sim_marker') {
+  } else if (state.tool === 'box_wall') {
+    if (typeof ensureBoxWalls === 'function') ensureBoxWalls();
+    state.boxWallDraft.push({ x: Math.round(state.pointer.wx), y: Math.round(state.pointer.wy) });
+    if (state.boxWallDraft.length === 4 && typeof addBoxWallFrom4Clicks === 'function') {
+      addBoxWallFrom4Clicks(state.boxWallDraft);
+      state.boxWallDraft = [];
+      if (typeof pushHistory === 'function') pushHistory();
+      if (typeof showToast === 'function') showToast('Added 4-click box wall');
+    }
+    return;
+  }
+
+  if (state.tool === 'sim_marker') {
     bar.style.display = 'flex';
     txt.textContent = `Click floor to place marker: ${pendingSimMarkerId || 'marker'}`;
   } else {
@@ -372,49 +440,52 @@ function loop(now) {
 
   if (state.tool === 'play') {
     state.player.animTime += dt;
-    let dx = 0, dy = 0;
-    if (state.keys.has('w') || state.keys.has('arrowup')) dy -= 1;
-    if (state.keys.has('s') || state.keys.has('arrowdown')) dy += 1;
-    if (state.keys.has('a') || state.keys.has('arrowleft')) dx -= 1;
-    if (state.keys.has('d') || state.keys.has('arrowright')) dx += 1;
 
-    if (dx !== 0 || dy !== 0) {
-      state.player.targetX = null; state.player.targetY = null;
-      const len = Math.hypot(dx, dy);
-      dx /= len; dy /= len;
-    } else if (state.player.targetX !== null) {
-      const tx = state.player.targetX - state.player.x;
-      const ty = state.player.targetY - state.player.y;
-      const dist = Math.hypot(tx, ty);
-      if (dist < 4) { state.player.targetX = null; state.player.targetY = null; }
-      else { dx = tx / dist; dy = ty / dist; }
-    }
+    if (!guardPlayerMovement()) {
+      let dx = 0, dy = 0;
+      if (state.keys.has('w') || state.keys.has('arrowup')) dy -= 1;
+      if (state.keys.has('s') || state.keys.has('arrowdown')) dy += 1;
+      if (state.keys.has('a') || state.keys.has('arrowleft')) dx -= 1;
+      if (state.keys.has('d') || state.keys.has('arrowright')) dx += 1;
 
-    if (dx !== 0 || dy !== 0) {
-      state.player.animState = 'walk';
-      state.player.dir = vectorToDir8(dx, dy);
-      if (dx !== 0) state.player.facing = dx > 0 ? 1 : -1;
-      const isRunning = state.keys.has('shift') || state.player.moveMode === 'run';
-      const activeSpeed = isRunning ? state.player.runSpeed : state.player.walkSpeed;
-      const step = activeSpeed * dt;
-      const nx = state.player.x + dx * step;
-      const ny = state.player.y + dy * step;
-      if (!isColliding(nx, state.player.y)) state.player.x = nx;
-      if (!isColliding(state.player.x, ny)) state.player.y = ny;
-      state.player.bob += dt * (isRunning ? 20 : 14);
-      if (!editorGrabbedEntity && (state.player.z || 0) <= 1) {
-        state.player._floorY = state.player.y;
-        if (typeof worldToTile === 'function' && state.tiles?.get) {
-          const __t = worldToTile(state.player.x, state.player.y);
-          if (state.tiles.get(__t.tx + ',' + __t.ty) === 'walk') {
-            state.player._lastWalkPos = { x: state.player.x, y: state.player.y };
+      if (dx !== 0 || dy !== 0) {
+        state.player.targetX = null; state.player.targetY = null;
+        const len = Math.hypot(dx, dy);
+        dx /= len; dy /= len;
+      } else if (state.player.targetX !== null) {
+        const tx = state.player.targetX - state.player.x;
+        const ty = state.player.targetY - state.player.y;
+        const dist = Math.hypot(tx, ty);
+        if (dist < 4) { state.player.targetX = null; state.player.targetY = null; }
+        else { dx = tx / dist; dy = ty / dist; }
+      }
+
+      if (dx !== 0 || dy !== 0) {
+        state.player.animState = 'walk';
+        state.player.dir = vectorToDir8(dx, dy);
+        if (dx !== 0) state.player.facing = dx > 0 ? 1 : -1;
+        const isRunning = state.keys.has('shift') || state.player.moveMode === 'run';
+        const activeSpeed = isRunning ? state.player.runSpeed : state.player.walkSpeed;
+        const step = activeSpeed * dt;
+        const nx = state.player.x + dx * step;
+        const ny = state.player.y + dy * step;
+        if (!isColliding(nx, state.player.y)) state.player.x = nx;
+        if (!isColliding(state.player.x, ny)) state.player.y = ny;
+        state.player.bob += dt * (isRunning ? 20 : 14);
+        if (!editorGrabbedEntity && (state.player.z || 0) <= 1) {
+          state.player._floorY = state.player.y;
+          if (typeof worldToTile === 'function' && state.tiles?.get) {
+            const __t = worldToTile(state.player.x, state.player.y);
+            if (state.tiles.get(__t.tx + ',' + __t.ty) === 'walk') {
+              state.player._lastWalkPos = { x: state.player.x, y: state.player.y };
+            }
           }
         }
+      } else if (!editorGrabbedEntity) {
+        state.player.animState = 'idle';
+        state.player.bob = 0;
+        if ((state.player.z || 0) <= 1) state.player._floorY = state.player.y;
       }
-    } else if (!editorGrabbedEntity) {
-      state.player.animState = 'idle';
-      state.player.bob = 0;
-      if (!editorGrabbedEntity && (state.player.z || 0) <= 1) state.player._floorY = state.player.y;
     }
 
     if (typeof updateAllEntities === 'function') updateAllEntities(dt);
@@ -431,6 +502,7 @@ function loop(now) {
   }
 
   render();
+  if (state.tool === 'play' || state.tool === 'sim_marker') drawSimMarkersOverlay(ctx);
 
   if (state.tool === 'play' || state.tool === 'sim_marker') {
     ctx.save();
@@ -438,7 +510,7 @@ function loop(now) {
     ctx.scale(state.camera.zoom, state.camera.zoom);
     ctx.translate(-state.camera.x, -state.camera.y);
     if (state.tool === 'play' && typeof drawCalibrationOverlay === 'function') drawCalibrationOverlay(ctx);
-    drawSimMarkersOverlay(ctx);
+    if (typeof drawBoxWallsOverlay === 'function') drawBoxWallsOverlay(ctx);
     if (state.tool === 'play' && typeof drawEntitiesYSorted === 'function') drawEntitiesYSorted(ctx);
     ctx.restore();
   }
@@ -521,6 +593,9 @@ canvas.addEventListener('mousedown', (e) => {
 
     if (wx >= px - w / 2 && wx <= px + w / 2 && wy >= py - h && wy <= py + 12) {
       editorGrabbedEntity = state.player;
+      state.player._liftOriginY = wy;
+      state.player._grabStartZ = state.player.z || 0;
+      state.player._floorY = state.player.y;
       state.player.state = 'suspend';
       state.player.animState = 'suspend';
       state.player.animTime = 0;
@@ -738,11 +813,9 @@ window.addEventListener('mouseup', () => {
   if (state.tool === 'play' && editorGrabbedEntity) {
     const ent = editorGrabbedEntity;
     const bp = ENTITY_BLUEPRINTS[ent.blueprintId || 'jester'];
-    editorGrabbedEntity = null;
+    if (editorGrabbedEntity) { editorGrabbedEntity._grabOffX = null; editorGrabbedEntity._grabCursorY = null; editorGrabbedEntity._grabStartZ = null; } editorGrabbedEntity = null;
     if (ent === state.player && (ent.z || 0) > 2) {
-      if (typeof ent._floorY === 'number') {
-        ent.y = ent._floorY;
-      }
+      if (typeof ent._floorY === 'number') { ent.y = ent._floorY; }
       ent.vy = 0;
       if (bp && typeof enterEntityState === 'function' && bp.states?.thrown) {
         enterEntityState(ent, bp, 'thrown', {
@@ -1237,6 +1310,7 @@ window.addEventListener('load', () => {
     try { restoreSnapshot(JSON.parse(saved)); showToast('Restored autosaved session'); } catch (e) {}
   }
 
+  if (state.dragClamp) state.dragClamp.enabled = false;
   if (typeof loadLivingCastleWorld === 'function') loadLivingCastleWorld();
   injectDynamicCastleUI();
 
@@ -1407,3 +1481,16 @@ window.addEventListener('load', () => {
   refreshCastleUI();
   setInterval(refreshCastleUI, 750);
 });
+window.startBoxWallTool = function () {
+  if (typeof ensureBoxWalls === 'function') ensureBoxWalls();
+  state.boxWallDraft = [];
+  if (state.dragClamp) state.dragClamp.enabled = false;
+  setTool('box_wall');
+  if (typeof showToast === 'function') showToast('Box Wall: klikni 4 točke na podu');
+};
+window.clearBoxWalls = function () {
+  state.boxWalls = [];
+  state.boxWallDraft = [];
+  if (typeof pushHistory === 'function') pushHistory();
+  if (typeof showToast === 'function') showToast('Box Walls obrisani');
+};

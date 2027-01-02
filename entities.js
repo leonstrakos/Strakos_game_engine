@@ -111,9 +111,35 @@ function drawEntityShadow(c, ent) {
   c.restore();
 }
 
+// Zaključava walk/input dok je entitet u zraku, bačen ili držan
+function isEntityAirLocked(ent) {
+  if (!ent) return false;
+  if (ent.physicsMode === 'held_air' || ent.physicsMode === 'held_wrist' || ent.physicsMode === 'ballistic') {
+    return true;
+  }
+  return (ent.z || 0) > 1;
+}
+
+// Provjera je li točka (px, py) unutar romba od 4 kuta (NW, NE, SE, SW)
+function isInsideFloorDiamond(px, py, corners) {
+  if (!Array.isArray(corners) || corners.length < 3) return true;
+  let inside = false;
+  for (let i = 0, j = corners.length - 1; i < corners.length; j = i++) {
+    const xi = corners[i].x, yi = corners[i].y;
+    const xj = corners[j].x, yj = corners[j].y;
+    const intersect = ((yi > py) !== (yj > py)) &&
+      (px < (xj - xi) * (py - yi) / ((yj - yi) || 0.0001) + xi);
+    if (intersect) inside = !inside;
+  }
+  return inside;
+}
+
+// STRICT: samo jester smije koristiti state.animations; svi ostali objekti koriste ISKLJUČIVO svoj bp.animations
 function resolveEntityAnimFrame(ent, bp) {
-  const bank = bp?.animations || state.animations;
+  const isJester = ent.type === 'jester' || ent.blueprintId === 'jester';
+  const bank = isJester ? (bp?.animations || state.animations) : bp?.animations;
   if (!bank) return null;
+
   const animKey = bp?.states?.[ent.state]?.anim || ent.animState || 'idle';
   const anim = bank[animKey] || bank.idle;
   if (!anim) return null;
@@ -131,6 +157,23 @@ function resolveEntityAnimFrame(ent, bp) {
   if (img && img.complete && img.naturalWidth > 0) return img;
   return null;
 }
+
+// Debug helper — pozovi kad mijenjaš Physics Tuner ili bacaš jestera
+function logEntityPhysics(ent, label = 'PHYSICS') {
+  const bp = ENTITY_BLUEPRINTS?.[ent?.blueprintId];
+  const st = bp?.states?.[ent?.state];
+  console.log(`[${label}]`, {
+    id: ent?.id,
+    state: ent?.state,
+    mode: ent?.physicsMode,
+    z: +(ent?.z || 0).toFixed(1),
+    vx: +(ent?.vx || 0).toFixed(1),
+    vy: +(ent?.vy || 0).toFixed(1),
+    vz: +(ent?.vz || 0).toFixed(1),
+    params: st?.params || null
+  });
+}
+
 
 function drawEntitiesYSorted(c) {
   ensureEntitiesState();
