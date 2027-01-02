@@ -1,0 +1,231 @@
+// sim-engine.js — Simulation tick, utility AI, witness/rumour propagation & consequences
+
+function formatSimClock(clock) {
+  const h = String(Math.floor(clock.minuteOfDay / 60) % 24).padStart(2, '0');
+  const m = String(Math.floor(clock.minuteOfDay % 60)).padStart(2, '0');
+  return `Day ${clock.day} ${h}:${m}`;
+}
+
+function pushChronicle(world, category, text, participants = []) {
+  world.history.chronicle.unshift({
+    time: formatSimClock(world.clock),
+    category,
+    text,
+    participants
+  });
+  if (world.history.chronicle.length > 120) world.history.chronicle.length = 120;
+}
+
+function getWitnessesInRoom(world, roomId, excludeId) {
+  return Object.values(world.entities).filter(e => e.role !== 'animal' && e.room === roomId && e.id !== excludeId);
+}
+
+function spreadRumour(world, rumour) {
+  world.social.rumours.unshift({ ...rumour, time: formatSimClock(world.clock), age: 0 });
+  if (world.social.rumours.length > 40) world.social.rumours.length = 40;
+
+  const accused = world.entities[rumour.accused];
+  if (accused) {
+    accused.suspicion = Math.min(100, (accused.suspicion || 0) + Math.round(18 * (rumour.confidence || 0.6)));
+  }
+}
+
+function scoreEntityAction(world, ent) {
+  const candidates = [];
+  const kitchen = world.rooms.kitchen;
+  const goblet = world.objects.goblet;
+
+  if (ent.role === 'animal') {
+    candidates.push({
+      id: 'rat_raid_pantry',
+      room: 'kitchen',
+      node: 'pantry',
+      score: ent.needs.hunger * 0.9 + (ent.traits.includes('curious') ? 15 : 0)
+    });
+  } else if (ent.role === 'jester') {
+    candidates.push({
+      id: 'eat_pantry',
+      room: 'kitchen',
+      node: 'pantry',
+      score: ent.needs.hunger * 1.15 + (ent.traits.includes('gluttonous') ? 20 : 0)
+    });
+    if (goblet && !goblet.stolen) {
+      candidates.push({
+        id: 'steal_goblet',
+        room: 'throne_hall',
+        node: 'pedestal',
+        score: ent.needs.boredom * 0.85 + (ent.traits.includes('mischievous') ? 28 : 0) + (ent.suits.wands * 3)
+      });
+    }
+    if (ent.inventory.includes('goblet')) {
+      candidates.push({
+        id: 'hide_goblet',
+        room: 'throne_hall',
+        node: 'throne',
+        score: 95 + (ent.suspicion || 0) * 0.4
+      });
+    }
+  } else if (ent.role === 'cook') {
+    candidates.push({
+      id: 'tend_kitchen',
+      room: 'kitchen',
+      node: 'stove',
+      score: (100 - kitchen.hygiene) * 0.8 + (kitchen.food < 35 ? 25 : 0)
+    });
+  } else if (ent.role === 'guard') {
+    const jesterSus = world.entities.jester?.suspicion || 0;
+    candidates.push({
+      id: 'investigate_jester',
+      room: jesterSus >= 35 ? world.entities.jester.room : 'throne_hall',
+      node: 'door_kitchen',
+      score: jesterSus * 1.2 + (ent.traits.includes('paranoid') ? 20 : 0)
+    });
+  }
+
+  candidates.sort((a, b) => b.score - a.score);
+  return candidates[0] || { id: 'idle', room: ent.room, node: ent.node, score: 0 };
+}
+
+function applyConsequence(world, actor, action) {
+  const kitchen = world.rooms.kitchen;
+  const goblet = world.objects.goblet;
+  const pantry = world.objects.pantry_food;
+
+  actor.room = action.room;
+  actor.node = action.node;
+  actor.currentGoal = action.id;
+
+  if (action.id === 'rat_raid_pantry') {
+    kitchen.food = Math.max(0, kitchen.food - 12);
+    kitchen.hygiene = Math.max(0, kitchen.hygiene - 6);
+    actor.needs.hunger = Math.max(0, actor.needs.hunger - 35);
+    if (pantry) {
+      pantry.state = 'low';
+      pantry.lastHandledBy = 'rat';
+      pantry.evidence = 'gnawed_crumbs';
+    }
+    pushChronicle(world, 'incident', 'Kitchen Rat raided the pantry and lowered hygiene.', ['rat']);
+    return;
+  }
+
+  if (action.id === 'eat_pantry') {
+    kitchen.food = Math.max(0, kitchen.food - 10);
+    actor.needs.hunger = Math.max(0, actor.needs.hunger - 45);
+    pushChronicle(world, 'routine', 'Lion Jester grabbed food from the kitchen.', ['jester']);
+    return;
+  }
+
+  if (action.id === 'steal_goblet' && goblet && !goblet.stolen) {
+    goblet.stolen = true;
+    goblet.state = 'stolen';
+    goblet.lastHandledBy = actor.id;
+    actor.inventory.push('goblet');
+    actor.needs.boredom = Math.max(0, actor.needs.boredom - 40);
+    pushChronicle(world, 'crime', 'Lion Jester stole the royal goblet from the Throne Hall.', ['jester']);
+
+    const witnesses = getWitnessesInRoom(world, 'throne_hall', actor.id);
+    if (witnesses.length > 0) {
+      spreadRumour(world, {
+        origin: 'throne_hall',
+        subject: 'stolen_goblet',
+        accused: actor.id,
+        truth: 'true',
+        confidence: 0.85,
+        source: witnesses[0].id
+      });
+    } else if (pantry?.evidence === 'gnawed_crumbs' && Math.random() < 0.35) {
+      // Misattribution / false rumour example
+      spreadRumour(world, {
+        origin: 'kitchen',
+        subject: 'stolen_goblet',
+        accused: 'cook',
+        truth: 'false',
+        confidence: 0.45,
+        source: 'guard'
+      });
+    }
+    return;
+  }
+
+  if (action.id === 'hide_goblet' && goblet) {
+    resolveObjectCombination(world, 'goblet', 'fireplace', actor.id);
+    actor.inventory = actor.inventory.filter(x => x !== 'goblet');
+    pushChronicle(world, 'secret', 'Goblet was wedged behind the Throne Hall fireplace.', ['jester']);
+    return;
+  }
+
+  if (action.id === 'tend_kitchen') {
+    kitchen.hygiene = Math.min(100, kitchen.hygiene + 12);
+    kitchen.food = Math.min(100, kitchen.food + 6);
+    return;
+  }
+
+  if (action.id === 'investigate_jester') {
+    const jester = world.entities.jester;
+    if ((jester?.suspicion || 0) >= 65) {
+      jester.room = 'dungeon';
+      jester.node = 'cell';
+      jester.suspicion = 25;
+      world.history.chronicle.unshift({
+        time: formatSimClock(world.clock),
+        category: 'arrest',
+        text: 'Guard dragged Lion Jester to the Dungeon after mounting rumours.',
+        participants: ['guard', 'jester']
+      });
+    }
+  }
+}
+
+function simTick(simMinutes = 15) {
+  const world = ensureLivingCastleState();
+  if (!world) return;
+
+  world.clock.tickCount += 1;
+  world.clock.minuteOfDay += simMinutes;
+  if (world.clock.minuteOfDay >= 24 * 60) {
+    world.clock.minuteOfDay -= 24 * 60;
+    world.clock.day += 1;
+  }
+
+  for (const ent of Object.values(world.entities)) {
+    ent.needs.hunger = Math.min(100, ent.needs.hunger + simMinutes * 0.22);
+    ent.needs.boredom = Math.min(100, ent.needs.boredom + simMinutes * 0.18);
+    ent.needs.energy = Math.max(0, ent.needs.energy - simMinutes * 0.12);
+
+    const best = scoreEntityAction(world, ent);
+    world.debug.lastDecisions[ent.id] = best;
+    if (world.clock.tickCount % 2 === 0 || best.id === 'hide_goblet') {
+      applyConsequence(world, ent, best);
+    }
+  }
+
+  // Sync Jester visual state hint if player entity exists
+  if (typeof state !== 'undefined' && state.player && world.entities.jester?.room === 'dungeon') {
+    state.player.state = 'perched';
+  }
+}
+
+function recordPlayerIntervention(kind, detail = '') {
+  const world = ensureLivingCastleState();
+  if (!world) return;
+  const jester = world.entities.jester;
+  if (jester) {
+    jester.needs.safety = Math.max(0, jester.needs.safety - 12);
+    jester.suspicion = Math.min(100, (jester.suspicion || 0) + 6);
+  }
+  pushChronicle(world, 'intervention', `Player ${kind}${detail ? `: ${detail}` : ''}.`, ['jester']);
+}
+
+// Accumulator loop decoupled from render FPS
+let _lcSimAcc = 0;
+function updateLivingCastleSimulation(realDt) {
+  const world = ensureLivingCastleState();
+  if (!world || world.clock.paused) return;
+  const speed = world.clock.speed || 1;
+  _lcSimAcc += realDt * speed;
+  const stepSeconds = 3.0; // 3 real seconds = 15 sim minutes at 1x
+  while (_lcSimAcc >= stepSeconds) {
+    _lcSimAcc -= stepSeconds;
+    simTick(15);
+  }
+}

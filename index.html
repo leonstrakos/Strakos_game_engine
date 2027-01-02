@@ -78,6 +78,7 @@
         <span style="color:#6ee7b7;font-weight:700">● Playtest</span>
         <span style="color:var(--text-muted)">WASD / Arrows • Drag Jester/Balls</span>
         <button class="btn btn-primary" id="btn-play-spawn-ball" style="padding:3px 8px">+ Ball</button>
+        <button class="btn btn-solid" id="btn-toggle-castle" style="padding:3px 8px">🏰 Castle (L)</button>
         <label class="chk"><input type="checkbox" id="chk-cam-follow" checked />Follow</label>
         <button class="btn btn-solid" id="btn-respawn" style="padding:3px 8px">Respawn</button>
         <button class="btn btn-solid" id="btn-exit-play" style="padding:3px 8px">Exit (T)</button>
@@ -394,6 +395,35 @@
         </div>
       </details>
 
+
+              <!-- 8. LIVING CASTLE SIM -->
+        <details open class="panel-section" id="castle-sim-panel">
+          <summary class="section-title">
+            <span>🏰 Living Castle (v0.1)</span>
+            <span id="lc-clock-badge" class="badge mono" style="color:#fcd34d;">Day 1 06:00</span>
+          </summary>
+          <div class="section-body">
+            <div class="grid-3">
+              <button class="btn btn-solid" id="lc-pause" style="justify-content:center">⏸ Pause</button>
+              <button class="btn btn-solid" id="lc-ff-2h" style="justify-content:center">⏩ +2h</button>
+              <button class="btn btn-solid" id="lc-speed" style="justify-content:center">1x</button>
+            </div>
+            <div class="grid-2">
+              <button class="btn btn-solid" id="lc-save" style="justify-content:center">💾 Save World</button>
+              <button class="btn btn-solid btn-danger" id="lc-reset" style="justify-content:center">↺ Reset</button>
+            </div>
+            <div id="lc-summary" class="info-box mono" style="font-size:10px;line-height:1.45;">
+              Waiting for simulation...
+            </div>
+            <div id="lc-rumours" class="mono" style="font-size:10px;color:#7dd3fc;">
+              Rumours: none
+            </div>
+            <div id="lc-chronicle" class="list-box scroll-thin mono" style="max-height:160px;font-size:10px;color:#cbd5e1;">
+              <div class="empty-msg">No events yet. Press +2h or wait in Playtest.</div>
+            </div>
+          </div>
+        </details>
+
     </aside>
   </div>
 
@@ -421,6 +451,10 @@
 <script src="animation.js"></script>
 <script src="renderer.js"></script>
 <script src="physics-modes.js"></script>
+<script src="sim-state.js"></script>
+<script src="sim-objects.js"></script>
+<script src="sim-engine.js"></script>
+<script src="sim-debug.js"></script>
 <script src="rules.js"></script>
 <script src="blueprints.js"></script>
 <script src="blueprint-editor.js"></script>

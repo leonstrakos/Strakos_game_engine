@@ -118,14 +118,17 @@ const PHYSICS_MODES = {
   },
 
   // 3) Suspended in mid-air (directional drag anims, stop-to-settle, floor slam)
-  held_air: {
-    enter(ent, bp, params, ctx = {}) {
-      ent._floorY = ent._floorY ?? ent.y;
-      ent._lastX = ctx.wx ?? ent.x;
-      ent._lastY = ctx.wy ?? ent.y;
-      ent._cursorVx = 0; ent._cursorVy = 0;
-      ent._stopTimer = 0;
-    },
+    held_air: {
+      enter(ent, bp, params, ctx = {}) {
+        ent._floorY = ent._floorY ?? ent.y;
+        ent._lastX = ctx.wx ?? ent.x;
+        ent._lastY = ctx.wy ?? ent.y;
+        ent._cursorVx = 0; ent._cursorVy = 0;
+        ent._stopTimer = 0;
+        if (ent === state.player && typeof recordPlayerIntervention === 'function') {
+          recordPlayerIntervention('grabbed', 'held_air');
+        }
+      },
     pointerMove(ent, bp, params, wx, wy, dt) {
       if (dt <= 0) return;
       const dx = wx - ent._lastX;
@@ -211,11 +214,14 @@ const PHYSICS_MODES = {
   },
 
   // 4) Free-falling / thrown 2.5D physics (gravity, floor bounce, calibrated room wall bounce)
-  ballistic: {
-    enter(ent, bp, params, ctx = {}) {
-      if (ctx.vx != null) ent.vx = ctx.vx * (params.throwScaleX ?? 0.45);
-      if (ctx.vy != null) ent.vz = -ctx.vy * (params.throwScaleZ ?? 0.35);
-    },
+    ballistic: {
+      enter(ent, bp, params, ctx = {}) {
+        if (ctx.vx != null) ent.vx = ctx.vx * (params.throwScaleX ?? 0.45);
+        if (ctx.vy != null) ent.vz = -ctx.vy * (params.throwScaleZ ?? 0.35);
+        if (ent === state.player && typeof recordPlayerIntervention === 'function') {
+          recordPlayerIntervention('threw', 'ballistic');
+        }
+      },
     update(ent, bp, dt, params) {
       const gravity = params.gravity ?? 650;
       const bounce = params.bounce ?? 0.45;
@@ -269,14 +275,3 @@ const PHYSICS_MODES = {
     }
   }
 };
-
-      // __hardTopCeiling: prevent jester visual/z apex from passing above dragClamp.topY
-      if (ent === state.player && typeof state !== 'undefined' && state.dragClamp && state.dragClamp.enabled) {
-        const __dc = state.dragClamp;
-        const __floor = typeof ent._floorY === 'number' ? ent._floorY : ent.y;
-        const __liftCap = typeof __dc.maxLiftZ === 'number' ? __dc.maxLiftZ : 480;
-        if ((ent.z || 0) > __liftCap) ent.z = __liftCap;
-        if (typeof __dc.topY === 'number' && (__floor - (ent.z || 0)) < __dc.topY) {
-          ent.z = Math.max(0, __floor - __dc.topY);
-        }
-      }

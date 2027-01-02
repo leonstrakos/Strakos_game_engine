@@ -382,6 +382,12 @@ function loop(now) {
     }
 
     if (typeof updateAllEntities === 'function') updateAllEntities(dt);
+
+
+      if (typeof updateLivingCastleSimulation === 'function') {
+    updateLivingCastleSimulation(dt);
+      }
+
     if (typeof ENTITY_BLUEPRINTS !== 'undefined' && ENTITY_BLUEPRINTS.jester && typeof updateEntityBlueprint === 'function') {
       updateEntityBlueprint(state.player, ENTITY_BLUEPRINTS.jester, dt);
     }
@@ -1165,4 +1171,85 @@ document.getElementById('btn-play-spawn-ball')?.addEventListener('click', () => 
   showToast('Spawned new ball!');
 });
 updateAngleLbl();
+
+
+// Living Castle UI wiring
+const refreshCastleUI = () => {
+  if (typeof ensureLivingCastleState !== 'function') return;
+  const w = ensureLivingCastleState();
+  if (!w) return;
+
+  const badge = document.getElementById('lc-clock-badge');
+  const sum = document.getElementById('lc-summary');
+  const rum = document.getElementById('lc-rumours');
+  const chr = document.getElementById('lc-chronicle');
+  const btnPause = document.getElementById('lc-pause');
+  const btnSpeed = document.getElementById('lc-speed');
+
+  if (badge && typeof formatSimClock === 'function') badge.textContent = formatSimClock(w.clock);
+  if (btnPause) btnPause.textContent = w.clock.paused ? '▶ Play' : '⏸ Pause';
+  if (btnSpeed) btnSpeed.textContent = `${w.clock.speed || 1}x`;
+
+  if (sum) {
+    const j = w.entities.jester;
+    const g = w.objects.goblet;
+    const k = w.rooms.kitchen;
+    sum.innerHTML =
+      `Jester: <b>${j.room}</b> · H:${Math.round(j.needs.hunger)} B:${Math.round(j.needs.boredom)} Sus:<b>${j.suspicion}</b><br/>` +
+      `Goblet: <b>${g?.state || '?'}</b> · Kitchen food:${Math.round(k.food)} hygiene:${Math.round(k.hygiene)}`;
+  }
+
+  if (rum) {
+    const r = w.social.rumours[0];
+    rum.textContent = r
+      ? `Rumour: ${r.subject} → ${r.accused} (${Math.round(r.confidence * 100)}%, ${r.truth})`
+      : 'Rumours: none';
+  }
+
+  if (chr) {
+    chr.innerHTML = w.history.chronicle.length
+      ? w.history.chronicle.slice(0, 10)
+          .map(c => `<div style="padding:3px 5px;border-bottom:1px solid #1e293b;"><b>[${c.time}]</b> ${c.text}</div>`)
+          .join('')
+      : '<div class="empty-msg">No events yet. Press +2h or wait in Playtest.</div>';
+  }
+};
+
+document.getElementById('btn-toggle-castle')?.addEventListener('click', () => {
+  const el = document.getElementById('castle-sim-panel');
+  if (el) el.open = !el.open;
+  refreshCastleUI();
+});
+document.getElementById('lc-pause')?.addEventListener('click', () => {
+  const w = ensureLivingCastleState();
+  if (!w) return;
+  w.clock.paused = !w.clock.paused;
+  refreshCastleUI();
+});
+document.getElementById('lc-speed')?.addEventListener('click', () => {
+  const w = ensureLivingCastleState();
+  if (!w) return;
+  const speeds = [1, 5, 10];
+  const next = speeds[(speeds.indexOf(w.clock.speed || 1) + 1) % speeds.length];
+  w.clock.speed = next;
+  refreshCastleUI();
+});
+document.getElementById('lc-ff-2h')?.addEventListener('click', () => {
+  if (typeof simTick !== 'function') return;
+  for (let i = 0; i < 8; i++) simTick(15);
+  refreshCastleUI();
+});
+document.getElementById('lc-save')?.addEventListener('click', () => {
+  if (typeof saveLivingCastleWorld === 'function') saveLivingCastleWorld();
+  showToast('Living Castle world saved!');
+});
+document.getElementById('lc-reset')?.addEventListener('click', () => {
+  if (typeof resetLivingCastleWorld === 'function') resetLivingCastleWorld();
+  refreshCastleUI();
+  showToast('Living Castle world reset!');
+});
+
+refreshCastleUI();
+setInterval(refreshCastleUI, 750);
+
 });

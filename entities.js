@@ -92,6 +92,7 @@ function updateAllEntities(dt) {
     ent.animTime = (ent.animTime || 0) + dt;
     const bp = ENTITY_BLUEPRINTS[ent.blueprintId];
     if (bp) updateEntityBlueprint(ent, bp, dt);
+    if (typeof updateLivingCastleSimulation === 'function') updateLivingCastleSimulation(dt);
   }
 }
 
