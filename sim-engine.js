@@ -1,4 +1,4 @@
-// sim-engine.js — Simulation tick, utility AI, witness/rumour propagation & consequences
+// sim-engine.js — Simulation tick, utility AI, witness/rumour propagation, consequences & canvas sync
 
 function formatSimClock(clock) {
   const h = String(Math.floor(clock.minuteOfDay / 60) % 24).padStart(2, '0');
@@ -27,6 +27,83 @@ function spreadRumour(world, rumour) {
   const accused = world.entities[rumour.accused];
   if (accused) {
     accused.suspicion = Math.min(100, (accused.suspicion || 0) + Math.round(18 * (rumour.confidence || 0.6)));
+  }
+}
+
+function syncWorldStatsFromRooms(world) {
+  if (!world.stats) world.stats = {};
+  if (world.rooms?.kitchen) {
+    world.stats.food = Math.round(world.rooms.kitchen.food);
+    world.stats.hygiene = Math.round(world.rooms.kitchen.hygiene);
+  }
+  if (world.rooms?.throne_hall) {
+    world.stats.authority = Math.round(world.rooms.throne_hall.authority);
+    world.stats.tension = Math.round(world.rooms.throne_hall.tension);
+  }
+}
+
+function syncSimWorldToRuntimeEntities(world) {
+  if (typeof state === 'undefined' || typeof ensureEntitiesState !== 'function' || typeof createEntity !== 'function') return;
+  ensureEntitiesState();
+
+  const markers = world.markers || {};
+  const jesterWorld = world.entities?.jester;
+  const gobletWorld = world.objects?.goblet;
+
+  // Ensure a visual sim marker entity for jester (separate from controllable state.player)
+  if (jesterWorld && markers[jesterWorld.room]) {
+    const m = markers[jesterWorld.room];
+    let jEnt = state.entities.find(e => e.simId === 'jester');
+    if (!jEnt) {
+      jEnt = createEntity({
+        id: 'sim_jester',
+        type: 'prop',
+        blueprintId: 'prop',
+        x: m.x,
+        y: m.y,
+        z: 0,
+        radius: 11,
+        color: '#facc15'
+      });
+      jEnt.simId = 'jester';
+      state.entities.push(jEnt);
+    }
+    if (!jEnt._dragging) {
+      jEnt.x += (m.x - jEnt.x) * 0.25;
+      jEnt.y += (m.y - jEnt.y) * 0.25;
+    }
+  }
+
+  // Ensure a visual sim marker entity for goblet
+  if (gobletWorld) {
+    let gEnt = state.entities.find(e => e.simId === 'goblet');
+    if (!gEnt) {
+      const m = markers[gobletWorld.room || 'throne_hall'] || { x: 0, y: -40 };
+      gEnt = createEntity({
+        id: 'sim_goblet',
+        type: 'prop',
+        blueprintId: 'prop',
+        x: m.x,
+        y: m.y,
+        z: 6,
+        radius: 7,
+        color: '#38bdf8'
+      });
+      gEnt.simId = 'goblet';
+      state.entities.push(gEnt);
+    }
+
+    if (gobletWorld.stolen) {
+      const jEnt = state.entities.find(e => e.simId === 'jester');
+      if (jEnt) {
+        gEnt.x += (jEnt.x + 14 - gEnt.x) * 0.35;
+        gEnt.y += (jEnt.y - 12 - gEnt.y) * 0.35;
+      }
+    } else {
+      const m = markers[gobletWorld.room || 'throne_hall'] || { x: 0, y: -40 };
+      gEnt.x += (m.x - gEnt.x) * 0.25;
+      gEnt.y += (m.y - gEnt.y) * 0.25;
+    }
   }
 }
 
@@ -105,17 +182,11 @@ function applyConsequence(world, actor, action) {
       pantry.evidence = 'gnawed_crumbs';
     }
     pushChronicle(world, 'incident', 'Kitchen Rat raided the pantry and lowered hygiene.', ['rat']);
-    return;
-  }
-
-  if (action.id === 'eat_pantry') {
+  } else if (action.id === 'eat_pantry') {
     kitchen.food = Math.max(0, kitchen.food - 10);
     actor.needs.hunger = Math.max(0, actor.needs.hunger - 45);
     pushChronicle(world, 'routine', 'Lion Jester grabbed food from the kitchen.', ['jester']);
-    return;
-  }
-
-  if (action.id === 'steal_goblet' && goblet && !goblet.stolen) {
+  } else if (action.id === 'steal_goblet' && goblet && !goblet.stolen) {
     goblet.stolen = true;
     goblet.state = 'stolen';
     goblet.lastHandledBy = actor.id;
@@ -134,7 +205,6 @@ function applyConsequence(world, actor, action) {
         source: witnesses[0].id
       });
     } else if (pantry?.evidence === 'gnawed_crumbs' && Math.random() < 0.35) {
-      // Misattribution / false rumour example
       spreadRumour(world, {
         origin: 'kitchen',
         subject: 'stolen_goblet',
@@ -144,53 +214,44 @@ function applyConsequence(world, actor, action) {
         source: 'guard'
       });
     }
-    return;
-  }
-
-  if (action.id === 'hide_goblet' && goblet) {
-    resolveObjectCombination(world, 'goblet', 'fireplace', actor.id);
+  } else if (action.id === 'hide_goblet' && goblet) {
+    if (typeof resolveObjectCombination === 'function') {
+      resolveObjectCombination(world, 'goblet', 'fireplace', actor.id);
+    }
     actor.inventory = actor.inventory.filter(x => x !== 'goblet');
     pushChronicle(world, 'secret', 'Goblet was wedged behind the Throne Hall fireplace.', ['jester']);
-    return;
-  }
-
-  if (action.id === 'tend_kitchen') {
+  } else if (action.id === 'tend_kitchen') {
     kitchen.hygiene = Math.min(100, kitchen.hygiene + 12);
     kitchen.food = Math.min(100, kitchen.food + 6);
-    return;
-  }
-
-  if (action.id === 'investigate_jester') {
+  } else if (action.id === 'investigate_jester') {
     const jester = world.entities.jester;
     if ((jester?.suspicion || 0) >= 65) {
       jester.room = 'dungeon';
       jester.node = 'cell';
       jester.suspicion = 25;
-      world.history.chronicle.unshift({
-        time: formatSimClock(world.clock),
-        category: 'arrest',
-        text: 'Guard dragged Lion Jester to the Dungeon after mounting rumours.',
-        participants: ['guard', 'jester']
-      });
+      pushChronicle(world, 'arrest', 'Guard dragged Lion Jester to the Dungeon after mounting rumours.', ['guard', 'jester']);
     }
   }
+
+  syncWorldStatsFromRooms(world);
 }
 
-function simTick(simMinutes = 15) {
+function simTick(simMinutes) {
   const world = ensureLivingCastleState();
   if (!world) return;
 
+  const stepMins = simMinutes ?? world.clock.minutesPerTick ?? 15;
   world.clock.tickCount += 1;
-  world.clock.minuteOfDay += simMinutes;
+  world.clock.minuteOfDay += stepMins;
   if (world.clock.minuteOfDay >= 24 * 60) {
     world.clock.minuteOfDay -= 24 * 60;
     world.clock.day += 1;
   }
 
   for (const ent of Object.values(world.entities)) {
-    ent.needs.hunger = Math.min(100, ent.needs.hunger + simMinutes * 0.22);
-    ent.needs.boredom = Math.min(100, ent.needs.boredom + simMinutes * 0.18);
-    ent.needs.energy = Math.max(0, ent.needs.energy - simMinutes * 0.12);
+    ent.needs.hunger = Math.min(100, ent.needs.hunger + stepMins * 0.22);
+    ent.needs.boredom = Math.min(100, ent.needs.boredom + stepMins * 0.18);
+    ent.needs.energy = Math.max(0, ent.needs.energy - stepMins * 0.12);
 
     const best = scoreEntityAction(world, ent);
     world.debug.lastDecisions[ent.id] = best;
@@ -199,7 +260,8 @@ function simTick(simMinutes = 15) {
     }
   }
 
-  // Sync Jester visual state hint if player entity exists
+  syncSimWorldToRuntimeEntities(world);
+
   if (typeof state !== 'undefined' && state.player && world.entities.jester?.room === 'dungeon') {
     state.player.state = 'perched';
   }
@@ -214,6 +276,7 @@ function recordPlayerIntervention(kind, detail = '') {
     jester.suspicion = Math.min(100, (jester.suspicion || 0) + 6);
   }
   pushChronicle(world, 'intervention', `Player ${kind}${detail ? `: ${detail}` : ''}.`, ['jester']);
+  syncSimWorldToRuntimeEntities(world);
 }
 
 // Accumulator loop decoupled from render FPS
@@ -222,10 +285,12 @@ function updateLivingCastleSimulation(realDt) {
   const world = ensureLivingCastleState();
   if (!world || world.clock.paused) return;
   const speed = world.clock.speed || 1;
+  const stepSeconds = Math.max(0.1, world.clock.tickSeconds ?? 2.0);
+  const minutesPerTick = Math.max(1, world.clock.minutesPerTick ?? 15);
+
   _lcSimAcc += realDt * speed;
-  const stepSeconds = 3.0; // 3 real seconds = 15 sim minutes at 1x
   while (_lcSimAcc >= stepSeconds) {
     _lcSimAcc -= stepSeconds;
-    simTick(15);
+    simTick(minutesPerTick);
   }
 }

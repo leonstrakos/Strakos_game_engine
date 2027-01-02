@@ -1,5 +1,4 @@
-
-// rules.js — Data-driven Hitbox + State Machine + PHYSICS_MODES dispatcher
+// rules.js — Data-driven Hitbox + State Machine + PHYSICS_MODES dispatcher + Sim Effects
 
 function hitTestEntityPart(entity, blueprint, wx, wy) {
   const lx = wx - entity.x;
@@ -66,6 +65,11 @@ function triggerEntityEvent(entity, blueprint, eventName, ctx = {}) {
 
   nextCtx.keepAnim = !!(rule.keepAnim || blueprint.states?.[rule.to]?.keepAnim);
   const __ok = enterEntityState(entity, blueprint, rule.to, nextCtx);
+
+  if (__ok && typeof executeRuleSimEffects === 'function') {
+    executeRuleSimEffects(rule, { entity, event: eventName, ctx: nextCtx });
+  }
+
   if (eventName !== 'switch') {
     const __sw = (blueprint.rules || []).find(r => (r.from === rule.to || r.from === '*') && r.on === 'switch');
     if (__sw && __sw.to && __sw.to !== rule.to) {

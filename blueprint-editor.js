@@ -1,9 +1,8 @@
-
 // Customizable pointer triggers & parameters (shared with app.js stop detector)
 window.bpCustomEvents = window.bpCustomEvents || ['stop', 'hold_still'];
 window.bpTriggerParams = window.bpTriggerParams || { stopMs: 120 };
 
-// blueprint-editor.js ? Node-Card Rules (Drag-Reorderable + Full-Card Color Swatches), Dynamic States (+ State), Clean Folders, Dynamic-Scale 256px Hitbox Painter, Anim Sync & Resizable Sidebar
+// blueprint-editor.js — Node-Card Rules (Drag-Reorderable + Full-Card Color Swatches + Sim Effects), Dynamic States, Clean Folders, Dynamic-Scale 256px Hitbox Painter, Anim Sync & Resizable Sidebar
 
 const bpEditor = {
   entityId: 'jester',
@@ -34,7 +33,22 @@ function getActiveBP() {
   return ENTITY_BLUEPRINTS[bpEditor.entityId];
 }
 
-// Organize animation states into folders (<optgroup>) inside #anim-state-select
+function getAvailableSimStats() {
+  const keys = new Set(['food', 'hygiene', 'authority', 'tension']);
+  if (typeof ensureLivingCastleState === 'function') {
+    const w = ensureLivingCastleState();
+    if (w?.stats) Object.keys(w.stats).forEach(k => keys.add(k));
+    if (w?.rooms) {
+      Object.entries(w.rooms).forEach(([roomId, r]) => {
+        Object.entries(r || {}).forEach(([k, v]) => {
+          if (typeof v === 'number') keys.add(`${roomId}.${k}`);
+        });
+      });
+    }
+  }
+  return Array.from(keys);
+}
+
 function syncAnimStateDropdown() {
   const sel = document.getElementById('anim-state-select');
   if (!sel) return;
@@ -64,7 +78,6 @@ function syncAnimStateDropdown() {
     ).join('');
 }
 
-// Scale hitboxes relative to the actual loaded sprite size (falls back to 64px if none loaded)
 function getBaseSpriteDims() {
   const anim = state.animations?.[state.selectedAnimState];
   const frames = (typeof getAnimFrames === 'function') ? getAnimFrames(anim, state.selectedAnimDir) : [];
@@ -114,7 +127,6 @@ function drawHitboxesOnPreview() {
     pctx.restore();
   }
 
-  // Active drag rectangle while drawing a new hitbox
   if (bpEditor.drawMode && bpEditor.dragging) {
     const x = Math.min(bpEditor.startX, bpEditor.curX);
     const y = Math.min(bpEditor.startY, bpEditor.curY);
@@ -137,7 +149,6 @@ function redrawPreviewNow() {
   if (typeof renderAnimPreviewCanvas === 'function') renderAnimPreviewCanvas(img);
 }
 
-// Dynamically add a new state to both the blueprint and state.animations
 function addBlueprintState() {
   const bp = getActiveBP();
   if (!bp) return;
@@ -148,10 +159,7 @@ function addBlueprintState() {
 
   if (!bp.states) bp.states = {};
   if (!bp.states[name]) {
-    bp.states[name] = {
-      anim: name,
-      physics: 'held_air'
-    };
+    bp.states[name] = { anim: name, physics: 'held_air' };
   }
 
   if (state.animations && !state.animations[name]) {
@@ -208,7 +216,6 @@ function renderBlueprintPanel() {
   const rList = document.getElementById('bp-rules-list');
   if (!rList) return;
 
-  // Dynamic STATES bar ? no extra nested box/border
   let stBar = document.getElementById('bp-states-bar');
   if (!stBar) {
     stBar = document.createElement('div');
@@ -237,7 +244,6 @@ function renderBlueprintPanel() {
     });
   });
 
-  // Customizable TRIGGERS & STOP parameters bar
   let trBar = document.getElementById('bp-triggers-bar');
   if (!trBar) {
     trBar = document.createElement('div');
@@ -254,6 +260,7 @@ function renderBlueprintPanel() {
     window.bpTriggerParams.stopMs = Math.max(20, Number(e.target.value) || 120);
   });
 
+  const statKeys = getAvailableSimStats();
   const states = ['*', ...Object.keys(bp.states || {})];
   const parts = ['', ...Object.keys(bp.hitboxes || {})];
   const events = [
@@ -263,9 +270,10 @@ function renderBlueprintPanel() {
     'drag_up_left', 'drag_up_right', 'drag_down_left', 'drag_down_right',
     'flick_up', 'flick_down', 'flick_left', 'flick_right',
     'lift_above', 'slam_floor', 'hit_floor', 'perch_snap',
+    'near_marker', 'stat_above', 'sim_tick',
     'hover', 'hover_out'
   ];
-  const defaultFolders = ['BULLYING', 'Movement', 'Physics / Bounce', 'General'];
+  const defaultFolders = ['BULLYING', 'Movement', 'Physics / Bounce', 'Living Castle', 'General'];
   const selectStyle = 'width:100%;background:#000000;color:#f8fafc;border:1px solid rgba(148,163,184,0.35);border-radius:6px;padding:3px 6px;font-size:11px;font-weight:600;outline:none;';
 
   const grouped = new Map();
@@ -280,7 +288,6 @@ function renderBlueprintPanel() {
   for (const [folderName, items] of grouped.entries()) {
     const details = document.createElement('details');
     details.open = true;
-    // Clean folder ? no extra nested box/border
     details.style.cssText = 'border:none;padding:0;background:transparent;margin-bottom:10px;';
 
     const summary = document.createElement('summary');
@@ -293,6 +300,13 @@ function renderBlueprintPanel() {
 
     items.forEach(({ rule: r, idx }) => {
       const nodeColor = r.color || '#6366f1';
+      const fx = r.simEffect || { type: 'none', stat: statKeys[0] || 'tension', value: 10, room: 'kitchen', actor: 'jester', text: '' };
+      const curStat = fx.stat || statKeys[0] || 'tension';
+      const statOptions = [
+        ...statKeys.map(k => `<option value="${k}" ${curStat === k ? 'selected' : ''}>${k}</option>`),
+        `<option value="__CUSTOM_STAT__">+ Custom...</option>`
+      ].join('');
+
       const node = document.createElement('div');
       node.draggable = true;
       node.dataset.ruleIdx = idx;
@@ -373,23 +387,40 @@ function renderBlueprintPanel() {
           </div>
         </div>
 
-        <div style="display:flex;gap:5px;">
-          <div style="flex:1;">
+        <div style="display:flex;gap:5px;flex-wrap:wrap;">
+          <div style="flex:1;min-width:84px;">
             <div style="font-size:9px;color:#e2e8f0;font-weight:700;margin-bottom:2px;">WHEN</div>
             <select data-f="on" style="${selectStyle}">
               ${events.map(ev => `<option value="${ev}" style="background:#000;color:#fff;" ${r.on === ev ? 'selected' : ''}>${ev}</option>`).join('')}
             </select>
           </div>
-          <label style="display:flex;align-items:center;gap:5px;color:#fde047;font-size:10px;font-weight:700;cursor:pointer;margin-top:2px;">
-          <input type="checkbox" data-f="keepAnim" ${keepAnimChecked} style="width:auto;accent-color:#fde047;" />
-          Keep Anim (switch state silently, no replay)
-        </label>
-        <div style="flex:1;">
+          <div style="flex:1;min-width:84px;">
             <div style="font-size:9px;color:#e2e8f0;font-weight:700;margin-bottom:2px;">ON PART</div>
             <select data-f="part" style="${selectStyle}">
               ${parts.map(p => `<option value="${p}" style="background:#000;color:#fff;" ${(r.part || '') === p ? 'selected' : ''}>${p || '(any)'}</option>`).join('')}
             </select>
           </div>
+        </div>
+
+        <label style="display:flex;align-items:center;gap:5px;color:#fde047;font-size:10px;font-weight:700;cursor:pointer;">
+          <input type="checkbox" data-f="keepAnim" ${keepAnimChecked} style="width:auto;accent-color:#fde047;" />
+          Keep Anim (switch state silently, no replay)
+        </label>
+
+        <div style="border-top:1px dashed rgba(148,163,184,0.25);padding-top:6px;display:flex;flex-direction:column;gap:4px;">
+          <div style="display:flex;gap:4px;align-items:center;">
+            <span style="color:#c084fc;font-size:9px;font-weight:800;">⚡ SIM</span>
+            <select data-fx="type" style="${selectStyle}flex:1;">
+              ${['none', 'add_stat', 'set_stat', 'move_room', 'rumour', 'chronicle'].map(t =>
+                `<option value="${t}" ${fx.type === t ? 'selected' : ''}>${t}</option>`
+              ).join('')}
+            </select>
+            <select data-fx="stat" style="${selectStyle}flex:1;min-width:86px;">${statOptions}</select>
+            <input data-fx="value" type="number" value="${fx.value ?? 10}"
+              style="width:52px;background:#000;color:#f8fafc;border:1px solid rgba(148,163,184,0.35);border-radius:6px;padding:2px 5px;font-size:10px;" />
+          </div>
+          <input data-fx="text" type="text" value="${(fx.text || '').replace(/"/g, '&quot;')}" placeholder="Chronicle text (optional)..."
+            style="width:100%;background:#000;color:#e2e8f0;border:1px solid rgba(148,163,184,0.25);border-radius:6px;padding:2px 6px;font-size:10px;" />
         </div>
       `;
 
@@ -410,6 +441,7 @@ function renderBlueprintPanel() {
       if (nameInput) {
         nameInput.addEventListener('input', () => {
           r.name = nameInput.value;
+          if (typeof window.renderBPGraphIfOpen === 'function') window.renderBPGraphIfOpen();
         });
       }
 
@@ -421,7 +453,7 @@ function renderBlueprintPanel() {
         });
       }
 
-      node.querySelectorAll('select').forEach(s => {
+      node.querySelectorAll('select[data-f]').forEach(s => {
         s.addEventListener('change', () => {
           const val = s.value;
           if (s.dataset.f === 'group' && val === '__NEW_FOLDER__') {
@@ -433,7 +465,46 @@ function renderBlueprintPanel() {
           if (s.dataset.f === 'part' && !val) delete r.part;
           else r[s.dataset.f] = val;
           if (s.dataset.f === 'group') renderBlueprintPanel();
+          if (typeof window.renderBPGraphIfOpen === 'function') window.renderBPGraphIfOpen();
         });
+      });
+
+      const ensureFx = () => {
+        if (!r.simEffect) r.simEffect = { type: 'none', stat: curStat, value: 10, room: 'kitchen', actor: 'jester', text: '' };
+        return r.simEffect;
+      };
+      node.querySelector('select[data-fx="type"]')?.addEventListener('change', e => {
+        ensureFx().type = e.target.value;
+        if (typeof window.renderBPGraphIfOpen === 'function') window.renderBPGraphIfOpen();
+      });
+
+      const statSel = node.querySelector('select[data-fx="stat"]');
+      statSel?.addEventListener('change', e => {
+        const eff = ensureFx();
+        if (e.target.value === '__CUSTOM_STAT__') {
+          const name = prompt('Stat key (e.g. morale, gold, kitchen.rats):');
+          if (!name || !name.trim()) {
+            e.target.value = eff.stat || curStat;
+            return;
+          }
+          const clean = name.trim();
+          if (typeof addSimStat === 'function' && !clean.includes('.')) {
+            addSimStat(clean, 50);
+          }
+          eff.stat = clean;
+          renderBlueprintPanel();
+          return;
+        }
+        eff.stat = e.target.value;
+        if (eff.type === 'move_room') eff.room = e.target.value;
+        if (typeof window.renderBPGraphIfOpen === 'function') window.renderBPGraphIfOpen();
+      });
+
+      node.querySelector('input[data-fx="value"]')?.addEventListener('input', e => {
+        ensureFx().value = Number(e.target.value) || 0;
+      });
+      node.querySelector('input[data-fx="text"]')?.addEventListener('input', e => {
+        ensureFx().text = e.target.value;
       });
 
       node.querySelector('[data-del]').addEventListener('click', () => {
@@ -499,15 +570,24 @@ function wireBlueprintEditorUI() {
 
   if (toggleBtn) toggleBtn.addEventListener('click', () => {
     bpEditor.showHitboxes = !bpEditor.showHitboxes;
-    toggleBtn.textContent = bpEditor.showHitboxes ? '?👁️ Hitboxes' : '👁️ Hitboxes';
+    toggleBtn.textContent = bpEditor.showHitboxes ? '👁️ Hitboxes' : '🚫 Hitboxes';
     redrawPreviewNow();
   });
 
   if (addRuleBtn) addRuleBtn.addEventListener('click', () => {
     const bp = getActiveBP();
     const firstState = Object.keys(bp.states || {})[0] || 'idle';
-    const folder = prompt('Folder name (e.g. BULLYING, Movement, Physics / Bounce):', 'BULLYING') || 'General';
-    bp.rules.push({ name: 'New Rule', color: '#6366f1', group: folder.trim(), from: '*', on: 'pointerdown', to: firstState });
+    const folder = prompt('Folder name (e.g. BULLYING, Movement, Living Castle):', 'BULLYING') || 'General';
+    const statKeys = getAvailableSimStats();
+    bp.rules.push({
+      name: 'New Rule',
+      color: '#6366f1',
+      group: folder.trim(),
+      from: '*',
+      on: 'pointerdown',
+      to: firstState,
+      simEffect: { type: 'none', stat: statKeys[0] || 'tension', value: 10, room: 'kitchen', actor: 'jester', text: '' }
+    });
     renderBlueprintPanel();
   });
 

@@ -14,6 +14,7 @@ function createEntity(opts) {
     id: opts.id || `ent_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`,
     type: opts.type || 'ball',
     blueprintId: opts.blueprintId || opts.type || 'ball',
+    simId: opts.simId || null,
     x: opts.x ?? 0,
     y: opts.y ?? 0,
     z: opts.z ?? 0,
@@ -38,7 +39,7 @@ function saveEntitiesState() {
   const payload = {
     viewAngle: state.viewAngle || 0,
     entities: state.entities.map(e => ({
-      id: e.id, type: e.type, blueprintId: e.blueprintId,
+      id: e.id, type: e.type, blueprintId: e.blueprintId, simId: e.simId || null,
       x: e.x, y: e.y, z: e.z, tx: e.tx, ty: e.ty,
       vx: e.vx, vy: e.vy, vz: e.vz,
       dir: e.dir, state: e.state, animState: e.animState,
@@ -91,8 +92,9 @@ function updateAllEntities(dt) {
   for (const ent of state.entities) {
     ent.animTime = (ent.animTime || 0) + dt;
     const bp = ENTITY_BLUEPRINTS[ent.blueprintId];
-    if (bp) updateEntityBlueprint(ent, bp, dt);
-    if (typeof updateLivingCastleSimulation === 'function') updateLivingCastleSimulation(dt);
+    if (bp && typeof updateEntityBlueprint === 'function') {
+      updateEntityBlueprint(ent, bp, dt);
+    }
   }
 }
 
@@ -124,7 +126,6 @@ function drawEntitiesYSorted(c) {
     c.scale(ent.squashX || 1, ent.squashY || 1);
 
     if (ent.type === 'jester') {
-      // Reuse active animation sprite if loaded, else draw placeholder
       const oldAnim = state.player.animState;
       const oldTime = state.player.animTime;
       const oldDir = state.player.dir;
@@ -153,7 +154,6 @@ function drawEntitiesYSorted(c) {
         c.fillRect(2, -34, 4, 4);
       }
     } else {
-      // Default bouncing ball sprite
       const r = ent.radius || 10;
       c.fillStyle = ent.color || '#f59e0b';
       c.beginPath();
@@ -163,6 +163,13 @@ function drawEntitiesYSorted(c) {
       c.beginPath();
       c.arc(-r * 0.3, -r * 1.3, r * 0.28, 0, Math.PI * 2);
       c.fill();
+
+      if (ent.simId) {
+        c.font = 'bold 9px monospace';
+        c.textAlign = 'center';
+        c.fillStyle = '#f8fafc';
+        c.fillText(ent.simId, 0, -r * 2 - 4);
+      }
     }
     c.restore();
   }

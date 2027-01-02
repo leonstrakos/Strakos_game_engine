@@ -1,9 +1,10 @@
-// node-graph.js ? Draggable, Zoomable Blackboard Node Graph for STRandPIT Blueprints
+// node-graph.js — Draggable, Zoomable Blackboard Node Graph for STRandPIT Blueprints & Living Castle Effects
 (function () {
   let graphOpen = false;
   let panX = 24, panY = 24;
   let zoom = 1.0;
   let selectedRuleIdx = null;
+  let filterMode = 'all'; // 'all' | 'bp' | 'sim'
 
   function ensureGraphStyles() {
     if (document.getElementById('bp-graph-styles')) return;
@@ -59,15 +60,16 @@
         border-radius: 5px;
         padding: 1px 6px;
         cursor: pointer;
-        font-size: 11px;
+        font-size: 10px;
         font-weight: 700;
       }
-      .bp-graph-controls button:hover {
-        border-color: #818cf8;
+      .bp-graph-controls button.active {
+        border-color: #c084fc;
+        background: rgba(168,85,247,0.35);
       }
       .bp-g-node {
         position: absolute;
-        width: 168px;
+        width: 174px;
         border-radius: 10px;
         padding: 7px 9px;
         font-size: 10px;
@@ -85,10 +87,25 @@
         font-family: ui-monospace, monospace;
         font-size: 9.5px;
         color: #e2e8f0;
-        opacity: 0.9;
+        opacity: 0.92;
+      }
+      .bp-g-sim {
+        margin-top: 4px;
+        padding-top: 4px;
+        border-top: 1px dashed rgba(216,180,254,0.35);
+        color: #e9d5ff;
+        font-size: 9px;
+        font-weight: 700;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
       }
     `;
     document.head.appendChild(st);
+  }
+
+  function hasSimEffect(rule) {
+    return Boolean(rule?.simEffect && rule.simEffect.type && rule.simEffect.type !== 'none');
   }
 
   function renderGraph() {
@@ -112,23 +129,33 @@
       if (typeof r._gx !== 'number' || typeof r._gy !== 'number') {
         const col = i % 3;
         const row = Math.floor(i / 3);
-        r._gx = 16 + col * 190;
-        r._gy = 16 + row * 105;
+        r._gx = 16 + col * 196;
+        r._gy = 16 + row * 116;
       }
     });
 
+    const visibleEntries = rules
+      .map((rule, idx) => ({ rule, idx }))
+      .filter(({ rule }) => {
+        if (filterMode === 'sim') return hasSimEffect(rule);
+        if (filterMode === 'bp') return !hasSimEffect(rule);
+        return true;
+      });
+
+    const visibleIdxSet = new Set(visibleEntries.map(e => e.idx));
+
     function drawWires() {
       const paths = [];
-      rules.forEach((r, i) => {
-        rules.forEach((next, j) => {
+      visibleEntries.forEach(({ rule: r, idx: i }) => {
+        visibleEntries.forEach(({ rule: next, idx: j }) => {
           if (i === j) return;
           if (r.to && next.from === r.to) {
-            const x1 = (r._gx + 168) * zoom + panX;
+            const x1 = (r._gx + 174) * zoom + panX;
             const y1 = (r._gy + 34) * zoom + panY;
             const x2 = next._gx * zoom + panX;
             const y2 = (next._gy + 34) * zoom + panY;
             const dx = Math.max(30, Math.abs(x2 - x1) * 0.5);
-            const col = r.color || '#6366f1';
+            const col = hasSimEffect(r) ? '#c084fc' : (r.color || '#6366f1');
             paths.push(`<path d="M ${x1} ${y1} C ${x1 + dx} ${y1}, ${x2 - dx} ${y2}, ${x2} ${y2}" fill="none" stroke="${col}" stroke-opacity="0.75" stroke-width="${Math.max(1.5, 2 * zoom)}" />`);
           }
         });
@@ -136,8 +163,9 @@
       svg.innerHTML = paths.join('');
     }
 
-    rules.forEach((r, idx) => {
-      const col = r.color || '#6366f1';
+    visibleEntries.forEach(({ rule: r, idx }) => {
+      const isSim = hasSimEffect(r);
+      const col = r.color || (isSim ? '#a855f7' : '#6366f1');
       const el = document.createElement('div');
       el.className = 'bp-g-node' + (selectedRuleIdx === idx ? ' sel' : '');
       el.style.left = r._gx + 'px';
@@ -147,14 +175,20 @@
       el.style.borderLeft = '4px solid ' + col;
 
       const label = (r.name && r.name.trim()) ? r.name : ('Rule #' + (idx + 1));
+      const fx = r.simEffect;
+      const simHtml = isSim
+        ? `<div class="bp-g-sim">⚡ ${fx.type}: ${fx.stat || fx.room || ''} ${fx.type === 'add_stat' || fx.type === 'set_stat' ? (fx.value ?? '') : ''}</div>`
+        : '';
+
       el.innerHTML =
-        '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:3px;">' +
+        '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:3px;gap:4px;">' +
           '<b style="font-size:10.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">' + label + '</b>' +
-          '<span style="background:' + col + ';color:#000;font-weight:800;border-radius:4px;padding:0 4px;font-size:9px;">#' + (idx + 1) + '</span>' +
+          '<span style="background:' + (isSim ? '#c084fc' : col) + ';color:#000;font-weight:800;border-radius:4px;padding:0 4px;font-size:9px;">' + (isSim ? '⚡#' : '#') + (idx + 1) + '</span>' +
         '</div>' +
         '<div class="bp-g-port">FROM: ' + (r.from === '*' ? '* (any)' : r.from) + '</div>' +
         '<div class="bp-g-port">WHEN: <b style="color:#fde047;">' + (r.on || 'pointerdown') + '</b></div>' +
-        '<div class="bp-g-port">GO TO: <b style="color:#7dd3fc;">' + (r.to || 'idle') + '</b></div>';
+        '<div class="bp-g-port">GO TO: <b style="color:#7dd3fc;">' + (r.to || 'idle') + '</b></div>' +
+        simHtml;
 
       let dragging = false, sx = 0, sy = 0, ox = 0, oy = 0;
       el.addEventListener('pointerdown', (e) => {
@@ -177,6 +211,10 @@
       layer.appendChild(el);
     });
 
+    if (visibleIdxSet.size === 0) {
+      layer.innerHTML = '<div style="position:absolute;top:28px;left:24px;color:#94a3b8;font-size:11px;">No rules match this filter.</div>';
+    }
+
     drawWires();
   }
 
@@ -188,7 +226,6 @@
     const addBtn = document.getElementById('btn-bp-add-rule');
     const headerRow = addBtn?.parentElement;
 
-    // Group Graph View + Add Rule cleanly together on the right side
     const btnGroup = document.createElement('div');
     btnGroup.style.cssText = 'display:flex;align-items:center;gap:6px;';
 
@@ -210,6 +247,9 @@
     wrap.style.display = 'none';
     wrap.innerHTML =
       '<div class="bp-graph-controls">' +
+        '<button type="button" data-fmode="all" class="active">All</button>' +
+        '<button type="button" data-fmode="bp">BP</button>' +
+        '<button type="button" data-fmode="sim">⚡ Sim</button>' +
         '<button type="button" id="bp-g-zout" title="Zoom Out">−</button>' +
         '<span id="bp-graph-zoom-label" style="min-width:34px;text-align:center;">100%</span>' +
         '<button type="button" id="bp-g-zin" title="Zoom In">+</button>' +
@@ -219,7 +259,14 @@
       '<div id="bp-graph-nodes"></div>';
     rList.parentElement.insertBefore(wrap, rList);
 
-    // Zoom controls
+    wrap.querySelectorAll('[data-fmode]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        filterMode = btn.dataset.fmode;
+        wrap.querySelectorAll('[data-fmode]').forEach(b => b.classList.toggle('active', b === btn));
+        renderGraph();
+      });
+    });
+
     const setZoom = (newZ) => {
       zoom = Math.max(0.35, Math.min(2.2, newZ));
       renderGraph();
@@ -228,7 +275,6 @@
     wrap.querySelector('#bp-g-zin').addEventListener('click', () => setZoom(zoom + 0.15));
     wrap.querySelector('#bp-g-zreset').addEventListener('click', () => { panX = 24; panY = 24; zoom = 1.0; renderGraph(); });
 
-    // Mouse wheel zoom inside blackboard
     wrap.addEventListener('wheel', (e) => {
       e.preventDefault();
       e.stopPropagation();
@@ -236,7 +282,6 @@
       setZoom(zoom + delta);
     }, { passive: false });
 
-    // Pan the blackboard background
     let panning = false, psx = 0, psy = 0, pox = 0, poy = 0;
     wrap.addEventListener('pointerdown', (e) => {
       if (e.target.closest('.bp-g-node, .bp-graph-controls')) return;

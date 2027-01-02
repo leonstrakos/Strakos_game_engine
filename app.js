@@ -1,4 +1,3 @@
-
 // Pointer-stop / hold-still detector (fires even when mouse stops moving while holding)
 window.__dragStopTimer = null;
 window.__lastPointerMoveAt = 0;
@@ -17,7 +16,7 @@ function scheduleDragStopCheck() {
   }, (window.bpTriggerParams && window.bpTriggerParams.stopMs) || 120);
 }
 
-// app.js — Main editor loop, pointer/keyboard events, UI wiring, Playtest entity grabbing, and JSON Import/Export
+// app.js — Main editor loop, pointer/keyboard events, UI wiring, Playtest entity grabbing, Living Castle v0.2 & JSON Import/Export
 
 const HINTS = {
   pan: 'Drag to pan • Scroll to zoom • Shortcuts: W=Walk, S=Block, E=Erase Tile, T=Test',
@@ -33,6 +32,7 @@ const HINTS = {
   wall_poly: 'Click around a table/pillar to draw a CLOSED obstacle • Click green start dot or Enter to close',
   wall_erase: 'Wall Eraser: Click or drag near any wall line or obstacle polygon to delete it',
   set_spawn: 'Spawn Tool: Click a safe floor tile to set the Player Spawn/Respawn point',
+  sim_marker: 'Sim Marker Tool: Click on the map to place the active Living Castle room marker',
   mask_behind: 'Hard pixel-perfect brush (0 feather default) — paint pixels that cover the player',
   mask_erase: 'Erase mask pixels',
   ysort: 'Step 1/3: Click LEFT base/feet point of the object on the floor',
@@ -40,6 +40,7 @@ const HINTS = {
 };
 
 let editorGrabbedEntity = null;
+let pendingSimMarkerId = null;
 
 function clearEditorCache() {
   localStorage.removeItem(AUTOSAVE_KEY);
@@ -133,6 +134,38 @@ function injectSpeedAndCacheUI() {
   syncPlayerSpeedUI();
 }
 
+function drawSimMarkersOverlay(c) {
+  if (typeof ensureLivingCastleState !== 'function') return;
+  const w = ensureLivingCastleState();
+  if (!w || !w.markers) return;
+  const markers = Object.values(w.markers);
+  if (markers.length === 0) return;
+
+  c.save();
+  for (const m of markers) {
+    c.beginPath();
+    c.arc(m.x, m.y, 10, 0, Math.PI * 2);
+    c.fillStyle = 'rgba(168, 85, 247, 0.35)';
+    c.fill();
+    c.lineWidth = 2;
+    c.strokeStyle = '#c084fc';
+    c.stroke();
+
+    c.beginPath();
+    c.arc(m.x, m.y, 3, 0, Math.PI * 2);
+    c.fillStyle = '#f5d0fe';
+    c.fill();
+
+    c.font = 'bold 11px monospace';
+    c.textAlign = 'center';
+    c.fillStyle = '#0f172a';
+    c.fillText(m.label || m.id, m.x + 1, m.y - 14);
+    c.fillStyle = '#e9d5ff';
+    c.fillText(m.label || m.id, m.x, m.y - 15);
+  }
+  c.restore();
+}
+
 function setTool(tool) {
   if (tool !== 'wall_line' && tool !== 'wall_poly') cancelActivePoly();
   if (tool !== 'grid_3pt') state.gridPts = [];
@@ -181,6 +214,9 @@ function updateActionBar() {
   } else if (state.tool === 'ysort' && state.ysortDraft.step > 0) {
     bar.style.display = 'flex';
     txt.textContent = `Y-Sort Step ${state.ysortDraft.step}/3`;
+  } else if (state.tool === 'sim_marker') {
+    bar.style.display = 'flex';
+    txt.textContent = `Click floor to place marker: ${pendingSimMarkerId || 'marker'}`;
   } else {
     bar.style.display = 'none';
   }
@@ -343,7 +379,7 @@ function loop(now) {
     if (state.keys.has('d') || state.keys.has('arrowright')) dx += 1;
 
     if (dx !== 0 || dy !== 0) {
-      state.player.targetX = null; state.player.targetY = null; 
+      state.player.targetX = null; state.player.targetY = null;
       const len = Math.hypot(dx, dy);
       dx /= len; dy /= len;
     } else if (state.player.targetX !== null) {
@@ -378,15 +414,11 @@ function loop(now) {
     } else if (!editorGrabbedEntity) {
       state.player.animState = 'idle';
       state.player.bob = 0;
-      if (!editorGrabbedEntity && (state.player.z || 0) <= 1) state.player._floorY = state.player.y; // grounded sync
+      if (!editorGrabbedEntity && (state.player.z || 0) <= 1) state.player._floorY = state.player.y;
     }
 
     if (typeof updateAllEntities === 'function') updateAllEntities(dt);
-
-
-      if (typeof updateLivingCastleSimulation === 'function') {
-    updateLivingCastleSimulation(dt);
-      }
+    if (typeof updateLivingCastleSimulation === 'function') updateLivingCastleSimulation(dt);
 
     if (typeof ENTITY_BLUEPRINTS !== 'undefined' && ENTITY_BLUEPRINTS.jester && typeof updateEntityBlueprint === 'function') {
       updateEntityBlueprint(state.player, ENTITY_BLUEPRINTS.jester, dt);
@@ -400,19 +432,19 @@ function loop(now) {
 
   render();
 
-  if (state.tool === 'play') {
+  if (state.tool === 'play' || state.tool === 'sim_marker') {
     ctx.save();
     ctx.translate(canvas.width / 2, canvas.height / 2);
     ctx.scale(state.camera.zoom, state.camera.zoom);
     ctx.translate(-state.camera.x, -state.camera.y);
-    if (typeof drawCalibrationOverlay === 'function') drawCalibrationOverlay(ctx);
-    if (typeof drawEntitiesYSorted === 'function') drawEntitiesYSorted(ctx);
+    if (state.tool === 'play' && typeof drawCalibrationOverlay === 'function') drawCalibrationOverlay(ctx);
+    drawSimMarkersOverlay(ctx);
+    if (state.tool === 'play' && typeof drawEntitiesYSorted === 'function') drawEntitiesYSorted(ctx);
     ctx.restore();
   }
 
   requestAnimationFrame(loop);
 }
-
 
 // Event Wiring
 window.addEventListener('resize', resizeCanvas);
@@ -420,7 +452,7 @@ window.addEventListener('resize', resizeCanvas);
 document.querySelectorAll('#toolbar-tools .btn').forEach(b => b.addEventListener('click', () => setTool(b.dataset.tool)));
 document.getElementById('btn-action-finish').addEventListener('click', finishActivePoly);
 document.getElementById('btn-action-cancel').addEventListener('click', () => {
-  cancelActivePoly(); state.gridPts = []; state.lineGridPts = []; state.ysortDraft.step = 0; updateActionBar();
+  cancelActivePoly(); state.gridPts = []; state.lineGridPts = []; state.ysortDraft.step = 0; pendingSimMarkerId = null; updateActionBar();
 });
 document.getElementById('btn-undo').addEventListener('click', undo);
 document.getElementById('btn-redo').addEventListener('click', redo);
@@ -440,8 +472,19 @@ canvas.addEventListener('mousedown', (e) => {
 
   const pt = snapPoint(state.pointer.wx, state.pointer.wy);
 
+  if (state.tool === 'sim_marker') {
+    const id = pendingSimMarkerId || 'marker_' + Math.floor(Math.random() * 100);
+    if (typeof setSimMarker === 'function') {
+      setSimMarker(id, state.pointer.wx, state.pointer.wy, id);
+      showToast(`Marker "${id}" placed at ${Math.round(state.pointer.wx)}, ${Math.round(state.pointer.wy)}`);
+    }
+    pendingSimMarkerId = null;
+    setTool('pan');
+    if (typeof window.__refreshCastleUI === 'function') window.__refreshCastleUI();
+    return;
+  }
+
   if (state.tool === 'play') {
-    // 1) 4-corner calibration click mode (toggle with C)
     if (typeof viewCalib !== 'undefined' && viewCalib.active) {
       viewCalib.draftPts.push({ x: state.pointer.wx, y: state.pointer.wy });
       if (viewCalib.draftPts.length === 4) {
@@ -453,7 +496,6 @@ canvas.addEventListener('mousedown', (e) => {
       return;
     }
 
-    // 2) Try grabbing player or any blueprint entity (balls, props)
     if (typeof ENTITY_BLUEPRINTS !== 'undefined' && typeof pointerDownEntity === 'function') {
       const ordered = [...(state.entities || [])].sort((a, b) => b.y - a.y);
       for (const ent of ordered) {
@@ -470,7 +512,6 @@ canvas.addEventListener('mousedown', (e) => {
       }
     }
 
-    // 3) DIRECT FALLBACK: Grab jester using actual animated sprite size (handles upscaled sprites!)
     const img = (typeof getActivePlayerSprite === 'function' ? getActivePlayerSprite() : null) || state.player.sprite;
     const sc = state.player.scale || 1;
     const w = (img?.width || 180) * sc * 0.55;
@@ -488,7 +529,6 @@ canvas.addEventListener('mousedown', (e) => {
       state.player._grabOffY = (state.player.y - (state.player.z || 0)) - wy;
       return;
     }
-
   } else if (state.tool === 'cam_preview') {
     state.drag = { sx: state.pointer.sx, sy: state.pointer.sy, gcX: state.gameCam.x, gcY: state.gameCam.y };
   } else if (state.tool === 'set_spawn') {
@@ -612,10 +652,6 @@ canvas.addEventListener('mousedown', (e) => {
   }
 });
 
-
-
-
-
 canvas.addEventListener('mousemove', (e) => {
   updatePointer(e);
   if (!state.pointer.down) return;
@@ -637,7 +673,6 @@ canvas.addEventListener('mousemove', (e) => {
       const dy = e.movementY || 0;
       const speed = Math.hypot(dx, dy);
 
-      // Only switch directional drag anims when actually moving past a small deadzone
       if (speed > 2) {
         if (dy > 2 && dx < -2)      triggerEntityEvent(editorGrabbedEntity, bp, 'drag_down_left');
         else if (dy > 2 && dx > 2)  triggerEntityEvent(editorGrabbedEntity, bp, 'drag_down_right');
@@ -698,10 +733,6 @@ canvas.addEventListener('mousemove', (e) => {
     state.strokeDirty = true;
   }
 });
-
-
-
-
 
 window.addEventListener('mouseup', () => {
   if (state.tool === 'play' && editorGrabbedEntity) {
@@ -803,7 +834,6 @@ window.addEventListener('keydown', (e) => {
   if ((e.ctrlKey || e.metaKey) && k === 'y') { e.preventDefault(); redo(); return; }
   if (k === 't' && !e.ctrlKey && !e.metaKey) { e.preventDefault(); setTool(state.tool === 'play' ? 'pan' : 'play'); return; }
 
-  // Playtest-only hotkeys: Q/E 8-angle rotation & C 4-corner calibration
   if (state.tool === 'play' && !e.ctrlKey && !e.metaKey) {
     if (k === 'q' && typeof rotateViewAngle === 'function') { rotateViewAngle(-1); return; }
     if (k === 'e' && typeof rotateViewAngle === 'function') { rotateViewAngle(1); return; }
@@ -827,6 +857,7 @@ window.addEventListener('keydown', (e) => {
   if (k === 'escape') {
     cancelActivePoly(); state.gridPts = []; state.lineGridPts = [];
     state.selectedVertices.clear(); state.marquee = null; state.ysortDraft.step = 0;
+    pendingSimMarkerId = null;
     updateActionBar();
   }
 
@@ -1040,7 +1071,7 @@ document.getElementById('input-player-sprite').addEventListener('change', e => {
 
 document.getElementById('btn-export-json').addEventListener('click', () => {
   const data = {
-    version: '3.0', engine: 'IsoCraft', exportedAt: new Date().toISOString(),
+    version: '3.1', engine: 'IsoCraft', exportedAt: new Date().toISOString(),
     grid: state.grid, gameCam: state.gameCam, spawn: state.spawn,
     playerSpeeds: {
       walkSpeed: state.player.walkSpeed,
@@ -1048,6 +1079,7 @@ document.getElementById('btn-export-json').addEventListener('click', () => {
       moveMode: state.player.moveMode
     },
     blueprints: typeof ENTITY_BLUEPRINTS !== 'undefined' ? ENTITY_BLUEPRINTS : undefined,
+    world: typeof ensureLivingCastleState === 'function' ? ensureLivingCastleState() : undefined,
     animations: serializeAnimations(),
     vertexOffsets: Array.from(state.vertexOffsets.entries()).map(([k, v]) => ({ key: k, dx: v.dx, dy: v.dy })),
     images: state.images.map(i => ({ id: i.id, name: i.name, x: i.x, y: i.y, scale: i.scale, opacity: i.opacity, visible: i.visible, src: i.src })),
@@ -1060,7 +1092,7 @@ document.getElementById('btn-export-json').addEventListener('click', () => {
   const a = document.createElement('a');
   a.href = url; a.download = `isocraft_map_${Date.now()}.json`; a.click();
   URL.revokeObjectURL(url);
-  showToast('Exported JSON!');
+  showToast('Exported JSON (including Living Castle world)!');
 });
 
 document.getElementById('input-import-json').addEventListener('change', e => {
@@ -1076,6 +1108,10 @@ document.getElementById('input-import-json').addEventListener('change', e => {
       if (d.blueprints && typeof ENTITY_BLUEPRINTS !== 'undefined') {
         Object.assign(ENTITY_BLUEPRINTS, d.blueprints);
         if (typeof renderBlueprintPanel === 'function') renderBlueprintPanel();
+      }
+      if (d.world) {
+        state.world = typeof normalizeLivingCastleState === 'function' ? normalizeLivingCastleState(d.world) : d.world;
+        if (typeof saveLivingCastleWorld === 'function') saveLivingCastleWorld();
       }
       if (d.playerSpeeds) {
         state.player.walkSpeed = d.playerSpeeds.walkSpeed ?? state.player.walkSpeed;
@@ -1112,6 +1148,7 @@ document.getElementById('input-import-json').addEventListener('change', e => {
       renderYSortList();
       updateStats();
       if (d.animations) deserializeAnimations(d.animations);
+      if (typeof window.__refreshCastleUI === 'function') window.__refreshCastleUI();
       pushHistory();
       showToast('Imported JSON!');
     } catch (err) { showToast('Failed to parse JSON'); console.error(err); }
@@ -1119,6 +1156,70 @@ document.getElementById('input-import-json').addEventListener('change', e => {
   reader.readAsText(file);
   e.target.value = '';
 });
+
+function injectDynamicCastleUI() {
+  const body = document.querySelector('#castle-sim-panel .section-body');
+  if (!body || document.getElementById('lc-dynamic-wrap')) return;
+
+  const wrap = document.createElement('div');
+  wrap.id = 'lc-dynamic-wrap';
+  wrap.style.cssText = 'display:flex;flex-direction:column;gap:8px;margin-top:6px;padding-top:6px;border-top:1px solid #1e293b;font-size:10px;';
+  wrap.innerHTML = `
+    <div style="color:#94a3b8;font-weight:bold;">Clock & Tick Tuning</div>
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:4px;">
+      <label style="display:flex;justify-content:space-between;align-items:center;gap:4px;">
+        <span>Tick (s)</span>
+        <input id="lc-tick-sec" type="number" step="0.2" min="0.2" max="60" style="width:50px;background:#0f172a;color:#e2e8f0;border:1px solid #334155;border-radius:4px;padding:2px 4px;" />
+      </label>
+      <label style="display:flex;justify-content:space-between;align-items:center;gap:4px;">
+        <span>Min/Tick</span>
+        <input id="lc-min-per-tick" type="number" step="1" min="1" max="120" style="width:50px;background:#0f172a;color:#e2e8f0;border:1px solid #334155;border-radius:4px;padding:2px 4px;" />
+      </label>
+    </div>
+
+    <div style="display:flex;justify-content:space-between;align-items:center;color:#94a3b8;font-weight:bold;">
+      <span>Castle Stats</span>
+      <button class="btn" id="lc-add-stat-btn" type="button" style="padding:1px 6px;font-size:10px;">+ Stat</button>
+    </div>
+    <div id="lc-stats-list" style="display:flex;flex-direction:column;gap:4px;"></div>
+
+    <div style="display:flex;justify-content:space-between;align-items:center;color:#94a3b8;font-weight:bold;">
+      <span>Map Markers (Click to Place)</span>
+      <button class="btn" id="lc-add-marker-btn" type="button" style="padding:1px 6px;font-size:10px;">+ Marker</button>
+    </div>
+    <div id="lc-markers-list" style="display:flex;flex-direction:column;gap:3px;"></div>
+  `;
+  body.appendChild(wrap);
+
+  document.getElementById('lc-tick-sec')?.addEventListener('change', (e) => {
+    const w = ensureLivingCastleState();
+    if (!w) return;
+    w.clock.tickSeconds = Math.max(0.2, Number(e.target.value) || 2.0);
+    saveLivingCastleWorld();
+  });
+
+  document.getElementById('lc-min-per-tick')?.addEventListener('change', (e) => {
+    const w = ensureLivingCastleState();
+    if (!w) return;
+    w.clock.minutesPerTick = Math.max(1, Math.round(Number(e.target.value) || 15));
+    saveLivingCastleWorld();
+  });
+
+  document.getElementById('lc-add-stat-btn')?.addEventListener('click', () => {
+    const name = prompt('New castle stat name (e.g. morale, gold, heat):');
+    if (!name) return;
+    const val = prompt(`Initial value for "${name}":`, '50');
+    if (typeof addSimStat === 'function') addSimStat(name, Number(val) || 0);
+    if (typeof window.__refreshCastleUI === 'function') window.__refreshCastleUI();
+  });
+
+  document.getElementById('lc-add-marker-btn')?.addEventListener('click', () => {
+    const id = prompt('Marker / Room ID (e.g. kitchen, dungeon, balcony):', 'kitchen');
+    if (!id) return;
+    pendingSimMarkerId = id.trim().toLowerCase().replace(/\s+/g, '_');
+    setTool('sim_marker');
+  });
+}
 
 // Init
 window.addEventListener('load', () => {
@@ -1130,126 +1231,179 @@ window.addEventListener('load', () => {
   if (typeof wireBlueprintEditorUI === 'function') wireBlueprintEditorUI();
   renderAnimStrip();
   updateStats();
+
   const saved = localStorage.getItem(AUTOSAVE_KEY);
   if (saved) {
     try { restoreSnapshot(JSON.parse(saved)); showToast('Restored autosaved session'); } catch (e) {}
   }
+
+  if (typeof loadLivingCastleWorld === 'function') loadLivingCastleWorld();
+  injectDynamicCastleUI();
+
   pushHistory();
   requestAnimationFrame(loop);
 
-
   const angleLbl = document.getElementById('cam-angle-label');
-const updateAngleLbl = () => {
-  if (!angleLbl || typeof COMPASS_DIRS === 'undefined') return;
-  const a = state.viewAngle || 0;
-  angleLbl.textContent = `${a * 45}° (${COMPASS_DIRS[a]})`;
-};
+  const updateAngleLbl = () => {
+    if (!angleLbl || typeof COMPASS_DIRS === 'undefined') return;
+    const a = state.viewAngle || 0;
+    angleLbl.textContent = `${a * 45}° (${COMPASS_DIRS[a]})`;
+  };
 
-document.getElementById('btn-cam-rot-left')?.addEventListener('click', () => {
-  if (typeof rotateViewAngle === 'function') rotateViewAngle(-1);
+  document.getElementById('btn-cam-rot-left')?.addEventListener('click', () => {
+    if (typeof rotateViewAngle === 'function') rotateViewAngle(-1);
+    updateAngleLbl();
+  });
+  document.getElementById('btn-cam-rot-right')?.addEventListener('click', () => {
+    if (typeof rotateViewAngle === 'function') rotateViewAngle(1);
+    updateAngleLbl();
+  });
+  document.getElementById('btn-cam-calibrate')?.addEventListener('click', () => {
+    if (typeof viewCalib === 'undefined') return;
+    viewCalib.active = !viewCalib.active;
+    viewCalib.draftPts = [];
+    showToast(viewCalib.active ? 'Click 4 floor corners (NW, NE, SE, SW)' : 'Calibration cancelled');
+  });
+  document.getElementById('btn-play-spawn-ball')?.addEventListener('click', () => {
+    if (typeof createEntity !== 'function') return;
+    state.entities.push(createEntity({
+      type: 'ball', blueprintId: 'ball',
+      x: state.player.x + (Math.random() - 0.5) * 60,
+      y: state.player.y + 10, z: 70, radius: 10,
+      color: `hsl(${Math.floor(Math.random() * 360)}, 80%, 58%)`
+    }));
+    if (typeof saveEntitiesState === 'function') saveEntitiesState();
+    showToast('Spawned new ball!');
+  });
   updateAngleLbl();
-});
-document.getElementById('btn-cam-rot-right')?.addEventListener('click', () => {
-  if (typeof rotateViewAngle === 'function') rotateViewAngle(1);
-  updateAngleLbl();
-});
-document.getElementById('btn-cam-calibrate')?.addEventListener('click', () => {
-  if (typeof viewCalib === 'undefined') return;
-  viewCalib.active = !viewCalib.active;
-  viewCalib.draftPts = [];
-  showToast(viewCalib.active ? 'Click 4 floor corners (NW, NE, SE, SW)' : 'Calibration cancelled');
-});
-document.getElementById('btn-play-spawn-ball')?.addEventListener('click', () => {
-  if (typeof createEntity !== 'function') return;
-  state.entities.push(createEntity({
-    type: 'ball', blueprintId: 'ball',
-    x: state.player.x + (Math.random() - 0.5) * 60,
-    y: state.player.y + 10, z: 70, radius: 10,
-    color: `hsl(${Math.floor(Math.random() * 360)}, 80%, 58%)`
-  }));
-  if (typeof saveEntitiesState === 'function') saveEntitiesState();
-  showToast('Spawned new ball!');
-});
-updateAngleLbl();
 
+  const refreshCastleUI = () => {
+    if (typeof ensureLivingCastleState !== 'function') return;
+    const w = ensureLivingCastleState();
+    if (!w) return;
 
-// Living Castle UI wiring
-const refreshCastleUI = () => {
-  if (typeof ensureLivingCastleState !== 'function') return;
-  const w = ensureLivingCastleState();
-  if (!w) return;
+    const badge = document.getElementById('lc-clock-badge');
+    const sum = document.getElementById('lc-summary');
+    const rum = document.getElementById('lc-rumours');
+    const chr = document.getElementById('lc-chronicle');
+    const btnPause = document.getElementById('lc-pause');
+    const btnSpeed = document.getElementById('lc-speed');
+    const tickSecEl = document.getElementById('lc-tick-sec');
+    const minTickEl = document.getElementById('lc-min-per-tick');
+    const statsList = document.getElementById('lc-stats-list');
+    const markersList = document.getElementById('lc-markers-list');
 
-  const badge = document.getElementById('lc-clock-badge');
-  const sum = document.getElementById('lc-summary');
-  const rum = document.getElementById('lc-rumours');
-  const chr = document.getElementById('lc-chronicle');
-  const btnPause = document.getElementById('lc-pause');
-  const btnSpeed = document.getElementById('lc-speed');
+    if (badge && typeof formatSimClock === 'function') badge.textContent = formatSimClock(w.clock);
+    if (btnPause) btnPause.textContent = w.clock.paused ? '▶ Play' : '⏸ Pause';
+    if (btnSpeed) btnSpeed.textContent = `${w.clock.speed || 1}x`;
+    if (tickSecEl && document.activeElement !== tickSecEl) tickSecEl.value = w.clock.tickSeconds ?? 2.0;
+    if (minTickEl && document.activeElement !== minTickEl) minTickEl.value = w.clock.minutesPerTick ?? 15;
 
-  if (badge && typeof formatSimClock === 'function') badge.textContent = formatSimClock(w.clock);
-  if (btnPause) btnPause.textContent = w.clock.paused ? '▶ Play' : '⏸ Pause';
-  if (btnSpeed) btnSpeed.textContent = `${w.clock.speed || 1}x`;
+    if (sum) {
+      const j = w.entities.jester;
+      const g = w.objects.goblet;
+      const k = w.rooms.kitchen;
+      sum.innerHTML =
+        `Jester: <b>${j.room}</b> · H:${Math.round(j.needs.hunger)} B:${Math.round(j.needs.boredom)} Sus:<b>${j.suspicion}</b><br/>` +
+        `Goblet: <b>${g?.state || '?'}</b> · Kitchen food:${Math.round(k.food)} hygiene:${Math.round(k.hygiene)}`;
+    }
 
-  if (sum) {
-    const j = w.entities.jester;
-    const g = w.objects.goblet;
-    const k = w.rooms.kitchen;
-    sum.innerHTML =
-      `Jester: <b>${j.room}</b> · H:${Math.round(j.needs.hunger)} B:${Math.round(j.needs.boredom)} Sus:<b>${j.suspicion}</b><br/>` +
-      `Goblet: <b>${g?.state || '?'}</b> · Kitchen food:${Math.round(k.food)} hygiene:${Math.round(k.hygiene)}`;
-  }
+    if (rum) {
+      const r = w.social.rumours[0];
+      rum.textContent = r
+        ? `Rumour: ${r.subject} → ${r.accused} (${Math.round(r.confidence * 100)}%, ${r.truth})`
+        : 'Rumours: none';
+    }
 
-  if (rum) {
-    const r = w.social.rumours[0];
-    rum.textContent = r
-      ? `Rumour: ${r.subject} → ${r.accused} (${Math.round(r.confidence * 100)}%, ${r.truth})`
-      : 'Rumours: none';
-  }
+    if (chr) {
+      chr.innerHTML = w.history.chronicle.length
+        ? w.history.chronicle.slice(0, 10)
+            .map(c => `<div style="padding:3px 5px;border-bottom:1px solid #1e293b;"><b>[${c.time}]</b> ${c.text}</div>`)
+            .join('')
+        : '<div class="empty-msg">No events yet. Press +2h or wait in Playtest.</div>';
+    }
 
-  if (chr) {
-    chr.innerHTML = w.history.chronicle.length
-      ? w.history.chronicle.slice(0, 10)
-          .map(c => `<div style="padding:3px 5px;border-bottom:1px solid #1e293b;"><b>[${c.time}]</b> ${c.text}</div>`)
-          .join('')
-      : '<div class="empty-msg">No events yet. Press +2h or wait in Playtest.</div>';
-  }
-};
+    if (statsList && !statsList.contains(document.activeElement)) {
+      statsList.innerHTML = '';
+      Object.entries(w.stats || {}).forEach(([k, v]) => {
+        const row = document.createElement('div');
+        row.style.cssText = 'display:grid;grid-template-columns:1fr 56px 20px;gap:4px;align-items:center;';
+        row.innerHTML = `
+          <span class="mono" style="color:#cbd5e1;overflow:hidden;text-overflow:ellipsis;">${k}</span>
+          <input type="number" value="${Math.round(v)}" style="background:#0f172a;color:#e2e8f0;border:1px solid #334155;border-radius:4px;padding:1px 4px;font-size:10px;" />
+          <button class="btn btn-danger" type="button" style="padding:0 4px;font-size:10px;">×</button>
+        `;
+        row.querySelector('input').addEventListener('change', (e) => {
+          if (typeof setSimStat === 'function') setSimStat(k, Number(e.target.value) || 0);
+        });
+        row.querySelector('button').addEventListener('click', () => {
+          if (typeof removeSimStat === 'function') removeSimStat(k);
+          refreshCastleUI();
+        });
+        statsList.appendChild(row);
+      });
+    }
 
-document.getElementById('btn-toggle-castle')?.addEventListener('click', () => {
-  const el = document.getElementById('castle-sim-panel');
-  if (el) el.open = !el.open;
+    if (markersList) {
+      markersList.innerHTML = '';
+      Object.values(w.markers || {}).forEach((m) => {
+        const row = document.createElement('div');
+        row.style.cssText = 'display:grid;grid-template-columns:1fr auto 20px;gap:4px;align-items:center;';
+        row.innerHTML = `
+          <span class="mono" style="color:#e9d5ff;">📍 ${m.id} (${m.x},${m.y})</span>
+          <button class="btn" type="button" style="padding:0 4px;font-size:9px;">Move</button>
+          <button class="btn btn-danger" type="button" style="padding:0 4px;font-size:10px;">×</button>
+        `;
+        row.querySelectorAll('button')[0].addEventListener('click', () => {
+          pendingSimMarkerId = m.id;
+          setTool('sim_marker');
+        });
+        row.querySelectorAll('button')[1].addEventListener('click', () => {
+          if (typeof removeSimMarker === 'function') removeSimMarker(m.id);
+          refreshCastleUI();
+        });
+        markersList.appendChild(row);
+      });
+    }
+  };
+  window.__refreshCastleUI = refreshCastleUI;
+
+  document.getElementById('btn-toggle-castle')?.addEventListener('click', () => {
+    const el = document.getElementById('castle-sim-panel');
+    if (el) el.open = !el.open;
+    refreshCastleUI();
+  });
+  document.getElementById('lc-pause')?.addEventListener('click', () => {
+    const w = ensureLivingCastleState();
+    if (!w) return;
+    w.clock.paused = !w.clock.paused;
+    saveLivingCastleWorld();
+    refreshCastleUI();
+  });
+  document.getElementById('lc-speed')?.addEventListener('click', () => {
+    const w = ensureLivingCastleState();
+    if (!w) return;
+    const speeds = [1, 5, 10];
+    const next = speeds[(speeds.indexOf(w.clock.speed || 1) + 1) % speeds.length];
+    w.clock.speed = next;
+    saveLivingCastleWorld();
+    refreshCastleUI();
+  });
+  document.getElementById('lc-ff-2h')?.addEventListener('click', () => {
+    if (typeof simTick !== 'function') return;
+    for (let i = 0; i < 8; i++) simTick(15);
+    refreshCastleUI();
+  });
+  document.getElementById('lc-save')?.addEventListener('click', () => {
+    if (typeof saveLivingCastleWorld === 'function') saveLivingCastleWorld();
+    showToast('Living Castle world saved!');
+  });
+  document.getElementById('lc-reset')?.addEventListener('click', () => {
+    if (typeof resetLivingCastleWorld === 'function') resetLivingCastleWorld();
+    refreshCastleUI();
+    showToast('Living Castle world reset!');
+  });
+
   refreshCastleUI();
-});
-document.getElementById('lc-pause')?.addEventListener('click', () => {
-  const w = ensureLivingCastleState();
-  if (!w) return;
-  w.clock.paused = !w.clock.paused;
-  refreshCastleUI();
-});
-document.getElementById('lc-speed')?.addEventListener('click', () => {
-  const w = ensureLivingCastleState();
-  if (!w) return;
-  const speeds = [1, 5, 10];
-  const next = speeds[(speeds.indexOf(w.clock.speed || 1) + 1) % speeds.length];
-  w.clock.speed = next;
-  refreshCastleUI();
-});
-document.getElementById('lc-ff-2h')?.addEventListener('click', () => {
-  if (typeof simTick !== 'function') return;
-  for (let i = 0; i < 8; i++) simTick(15);
-  refreshCastleUI();
-});
-document.getElementById('lc-save')?.addEventListener('click', () => {
-  if (typeof saveLivingCastleWorld === 'function') saveLivingCastleWorld();
-  showToast('Living Castle world saved!');
-});
-document.getElementById('lc-reset')?.addEventListener('click', () => {
-  if (typeof resetLivingCastleWorld === 'function') resetLivingCastleWorld();
-  refreshCastleUI();
-  showToast('Living Castle world reset!');
-});
-
-refreshCastleUI();
-setInterval(refreshCastleUI, 750);
-
+  setInterval(refreshCastleUI, 750);
 });
