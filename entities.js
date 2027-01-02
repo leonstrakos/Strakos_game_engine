@@ -1,11 +1,11 @@
-// entities.js — Entity Manager, Persistent Save, Perch Zones & 2.5D Rendering
+// entities.js — Entity Manager, Persistent Save, Perch Zones & 2.5D Rendering (shared animation editor frames)
 
 const SAVE_KEY = 'isocraft_runtime_save_v1';
 
 function ensureEntitiesState() {
   if (!Array.isArray(state.entities)) state.entities = [];
   if (!Array.isArray(state.perchZones)) state.perchZones = [];
-  if (state.viewAngle == null) state.viewAngle = 0; // 0..7 snap rotation
+  if (state.viewAngle == null) state.viewAngle = 0;
 }
 
 function createEntity(opts) {
@@ -71,7 +71,6 @@ function loadEntitiesState() {
   return false;
 }
 
-// Check if an entity released in mid-air should snap onto a perch zone (e.g. chandelier)
 function checkPerchSnap(ent, blueprint) {
   for (const pz of (state.perchZones || [])) {
     const dist = Math.hypot(ent.x - pz.x, (ent.y - ent.z) - (pz.y - pz.z));
@@ -91,7 +90,7 @@ function updateAllEntities(dt) {
   ensureEntitiesState();
   for (const ent of state.entities) {
     ent.animTime = (ent.animTime || 0) + dt;
-    const bp = ENTITY_BLUEPRINTS[ent.blueprintId];
+    const bp = ENTITY_BLUEPRINTS?.[ent.blueprintId];
     if (bp && typeof updateEntityBlueprint === 'function') {
       updateEntityBlueprint(ent, bp, dt);
     }
@@ -112,12 +111,34 @@ function drawEntityShadow(c, ent) {
   c.restore();
 }
 
+function resolveEntityAnimFrame(ent, bp) {
+  const bank = bp?.animations || state.animations;
+  if (!bank) return null;
+  const animKey = bp?.states?.[ent.state]?.anim || ent.animState || 'idle';
+  const anim = bank[animKey] || bank.idle;
+  if (!anim) return null;
+
+  const dir = ent.dir || state.selectedAnimDir || 'S';
+  const frames = (typeof getAnimFrames === 'function')
+    ? getAnimFrames(anim, dir)
+    : (anim.directions?.[dir]?.length ? anim.directions[dir] : anim.frames);
+
+  if (!frames || frames.length === 0) return null;
+  const fps = (typeof getAnimFps === 'function') ? getAnimFps(anim, dir) : (anim.fps || 8);
+  const idx = Math.floor((ent.animTime || 0) * fps) % frames.length;
+  const f = frames[idx];
+  const img = f?.img || f;
+  if (img && img.complete && img.naturalWidth > 0) return img;
+  return null;
+}
+
 function drawEntitiesYSorted(c) {
   ensureEntitiesState();
   const sorted = [...state.entities].sort((a, b) => a.y - b.y);
   for (const ent of sorted) {
     drawEntityShadow(c, ent);
 
+    const bp = ENTITY_BLUEPRINTS?.[ent.blueprintId];
     const drawX = Math.round(ent.x);
     const drawY = Math.round(ent.y - (ent.z || 0));
 
@@ -149,22 +170,28 @@ function drawEntitiesYSorted(c) {
       } else {
         c.fillStyle = '#eab308';
         c.fillRect(-12, -40, 24, 40);
-        c.fillStyle = '#1e293b';
-        c.fillRect(-6, -34, 4, 4);
-        c.fillRect(2, -34, 4, 4);
       }
     } else {
-      const r = ent.radius || 10;
-      c.fillStyle = ent.color || '#f59e0b';
-      c.beginPath();
-      c.arc(0, -r, r, 0, Math.PI * 2);
-      c.fill();
-      c.fillStyle = 'rgba(255,255,255,0.45)';
-      c.beginPath();
-      c.arc(-r * 0.3, -r * 1.3, r * 0.28, 0, Math.PI * 2);
-      c.fill();
+      const spriteImg = resolveEntityAnimFrame(ent, bp);
+      if (spriteImg) {
+        const s = state.player?.scale || 1;
+        const w = Math.round(spriteImg.width * s);
+        const h = Math.round(spriteImg.height * s);
+        c.drawImage(spriteImg, Math.round(-w / 2), -h, w, h);
+      } else {
+        const r = ent.radius || 10;
+        c.fillStyle = ent.color || bp?.color || '#f59e0b';
+        c.beginPath();
+        c.arc(0, -r, r, 0, Math.PI * 2);
+        c.fill();
+        c.fillStyle = 'rgba(255,255,255,0.45)';
+        c.beginPath();
+        c.arc(-r * 0.3, -r * 1.3, r * 0.28, 0, Math.PI * 2);
+        c.fill();
+      }
 
       if (ent.simId) {
+        const r = ent.radius || 10;
         c.font = 'bold 9px monospace';
         c.textAlign = 'center';
         c.fillStyle = '#f8fafc';

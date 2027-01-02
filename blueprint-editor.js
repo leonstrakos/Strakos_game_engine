@@ -2,7 +2,7 @@
 window.bpCustomEvents = window.bpCustomEvents || ['stop', 'hold_still'];
 window.bpTriggerParams = window.bpTriggerParams || { stopMs: 120 };
 
-// blueprint-editor.js — Node-Card Rules (Drag-Reorderable + Full-Card Color Swatches + Sim Effects), Dynamic States, Clean Folders, Dynamic-Scale 256px Hitbox Painter, Anim Sync & Resizable Sidebar
+// blueprint-editor.js — Node-Card Rules, Dynamic States, Object Switcher (+ Object / Spawn) & Existing Animation Editor Sync
 
 const bpEditor = {
   entityId: 'jester',
@@ -26,11 +26,60 @@ const NODE_COLOR_PALETTE = [
 
 let _dragRuleIdx = null;
 
+function createEmptyAnimBank() {
+  const makeAnim = (fps = 8, loopMode = 'loop') => ({
+    fps,
+    easing: 'linear',
+    loopMode,
+    easeStart: null,
+    easeEnd: null,
+    frames: [],
+    dirFps: {},
+    directions: { N: [], NE: [], E: [], SE: [], S: [], SW: [], W: [], NW: [] }
+  });
+  return {
+    idle: makeAnim(6, 'loop'),
+    walk: makeAnim(10, 'loop'),
+    action: makeAnim(10, 'once')
+  };
+}
+
 function getActiveBP() {
   if (!ENTITY_BLUEPRINTS[bpEditor.entityId]) {
     bpEditor.entityId = Object.keys(ENTITY_BLUEPRINTS)[0];
   }
-  return ENTITY_BLUEPRINTS[bpEditor.entityId];
+  const bp = ENTITY_BLUEPRINTS[bpEditor.entityId];
+  if (bp && !bp.animations) {
+    // Attach existing player animations to jester; new objects get their own bank
+    bp.animations = (bpEditor.entityId === 'jester' && typeof state !== 'undefined' && state.animations)
+      ? state.animations
+      : createEmptyAnimBank();
+  }
+  return bp;
+}
+
+// Plug the active blueprint's animation bank into the existing Animation Editor
+function syncAnimationEditorToActiveObject() {
+  const bp = getActiveBP();
+  if (!bp || typeof state === 'undefined') return;
+
+  if (!state._playerAnimationsBackup && state.animations) {
+    state._playerAnimationsBackup = state.animations;
+  }
+
+  state.animations = bp.animations || state._playerAnimationsBackup || state.animations;
+
+  const stateNames = Object.keys(bp.states || {});
+  if (stateNames.length > 0 && !bp.states[state.selectedAnimState]) {
+    state.selectedAnimState = stateNames[0];
+  }
+  if (!state.animations[state.selectedAnimState]) {
+    state.animations[state.selectedAnimState || 'idle'] = createEmptyAnimBank().idle;
+  }
+
+  syncAnimStateDropdown();
+  if (typeof renderAnimStrip === 'function') renderAnimStrip();
+  redrawPreviewNow();
 }
 
 function getAvailableSimStats() {
@@ -49,9 +98,74 @@ function getAvailableSimStats() {
   return Array.from(keys);
 }
 
+function createNewObjectBlueprint() {
+  const raw = prompt('New object ID (e.g. goblet, candle, rat, chest):');
+  if (!raw) return;
+  const id = raw.trim().toLowerCase().replace(/[^a-z0-9_]+/g, '_').replace(/^_+|_+$/g, '');
+  if (!id) return;
+
+  if (!ENTITY_BLUEPRINTS[id]) {
+    ENTITY_BLUEPRINTS[id] = {
+      type: 'prop',
+      radius: 11,
+      color: '#38bdf8',
+      animations: createEmptyAnimBank(),
+      hitboxes: {
+        body: { x: -12, y: -24, w: 24, h: 24 }
+      },
+      states: {
+        idle: { anim: 'idle', physics: 'grounded' },
+        held: { anim: 'idle', physics: 'held_air', params: { moveDeadzone: 16, floorSlamSpeed: 9999 } },
+        thrown: { anim: 'idle', physics: 'ballistic', params: { gravity: 650, bounce: 0.45, friction: 0.82 } }
+      },
+      rules: [
+        { name: 'Grab', color: '#38bdf8', group: 'General', from: '*', on: 'pointerdown', to: 'held' },
+        { name: 'Drop/Throw', color: '#f97316', group: 'General', from: 'held', on: 'pointerup', to: 'thrown', impulse: 'cursor' },
+        { name: 'Land', color: '#22c55e', group: 'General', from: 'thrown', on: 'hit_floor', to: 'idle' }
+      ]
+    };
+  }
+
+  bpEditor.entityId = id;
+  syncAnimationEditorToActiveObject();
+  renderBlueprintPanel();
+  if (typeof showToast === 'function') showToast(`Object "${id}" plugged into Animation Editor`);
+}
+
+function spawnActiveObjectToMap() {
+  const bp = getActiveBP();
+  if (!bp || typeof createEntity !== 'function' || typeof ensureEntitiesState !== 'function') return;
+  ensureEntitiesState();
+
+  const id = bpEditor.entityId;
+  const world = (typeof ensureLivingCastleState === 'function') ? ensureLivingCastleState() : null;
+  const room = bp.simRoom || 'throne_hall';
+  const marker = world?.markers?.[room];
+  const baseX = marker ? marker.x : (state.spawn?.x ?? 0) + 36;
+  const baseY = marker ? marker.y : (state.spawn?.y ?? 0) + 12;
+
+  const ent = createEntity({
+    id: `${id}_${Date.now().toString(36).slice(-4)}`,
+    type: id === 'jester' ? 'jester' : (id === 'ball' ? 'ball' : 'prop'),
+    blueprintId: id,
+    simId: id === 'jester' ? null : id,
+    x: baseX,
+    y: baseY,
+    z: 8,
+    radius: bp.radius || 11,
+    color: bp.color || '#38bdf8',
+    animState: bp.states?.idle?.anim || 'idle'
+  });
+
+  state.entities.push(ent);
+  if (typeof saveEntitiesState === 'function') saveEntitiesState();
+  if (typeof showToast === 'function') showToast(`Spawned "${id}"`);
+}
+
 function syncAnimStateDropdown() {
   const sel = document.getElementById('anim-state-select');
   if (!sel) return;
+  const bp = getActiveBP();
   const current = state.selectedAnimState || sel.value || 'idle';
 
   const groups = {
@@ -61,12 +175,12 @@ function syncAnimStateDropdown() {
     'Other': new Set()
   };
 
-  for (const bp of Object.values(ENTITY_BLUEPRINTS || {})) {
-    for (const [stName, def] of Object.entries(bp.states || {})) {
-      const name = def.anim || stName;
-      const inKnown = Object.values(groups).some(s => s.has(name));
-      if (!inKnown) groups['Other'].add(name);
-    }
+  for (const [stName, def] of Object.entries(bp?.states || {})) {
+    const name = def.anim || stName;
+    if (!Object.values(groups).some(s => s.has(name))) groups['Other'].add(name);
+  }
+  for (const animKey of Object.keys(state.animations || {})) {
+    if (!Object.values(groups).some(s => s.has(animKey))) groups['Other'].add(animKey);
   }
 
   sel.innerHTML = Object.entries(groups)
@@ -143,7 +257,7 @@ function drawHitboxesOnPreview() {
 }
 
 function redrawPreviewNow() {
-  const anim = state.animations[state.selectedAnimState];
+  const anim = state.animations?.[state.selectedAnimState];
   const frames = (typeof getAnimFrames === 'function') ? getAnimFrames(anim, state.selectedAnimDir) : [];
   const img = frames[animPreview?.currentFrameIdx || 0]?.img || null;
   if (typeof renderAnimPreviewCanvas === 'function') renderAnimPreviewCanvas(img);
@@ -192,6 +306,20 @@ function renderBlueprintPanel() {
     sel.innerHTML = Object.keys(ENTITY_BLUEPRINTS)
       .map(id => `<option value="${id}" ${id === bpEditor.entityId ? 'selected' : ''}>${id}</option>`)
       .join('');
+
+    // Compact inline actions right beside the entity selector (no extra card box)
+    let actionRow = document.getElementById('bp-object-actions');
+    if (!actionRow) {
+      actionRow = document.createElement('div');
+      actionRow.id = 'bp-object-actions';
+      actionRow.style.cssText = 'display:flex;gap:6px;margin-top:6px;';
+      actionRow.innerHTML =
+        '<button id="btn-bp-new-object" type="button" class="btn btn-solid" style="padding:3px 8px;font-size:10.5px;">+ Object</button>' +
+        '<button id="btn-bp-spawn-object" type="button" class="btn" style="padding:3px 8px;font-size:10.5px;">Spawn</button>';
+      sel.parentElement?.appendChild(actionRow);
+      actionRow.querySelector('#btn-bp-new-object')?.addEventListener('click', createNewObjectBlueprint);
+      actionRow.querySelector('#btn-bp-spawn-object')?.addEventListener('click', spawnActiveObjectToMap);
+    }
   }
 
   const hbList = document.getElementById('bp-hitbox-list');
@@ -558,8 +686,8 @@ function wireBlueprintEditorUI() {
 
   if (sel) sel.addEventListener('change', e => {
     bpEditor.entityId = e.target.value;
+    syncAnimationEditorToActiveObject();
     renderBlueprintPanel();
-    redrawPreviewNow();
   });
 
   if (drawBtn) drawBtn.addEventListener('click', () => {
@@ -606,8 +734,8 @@ function wireBlueprintEditorUI() {
     reader.onload = ev => {
       try {
         Object.assign(ENTITY_BLUEPRINTS, JSON.parse(ev.target.result));
+        syncAnimationEditorToActiveObject();
         renderBlueprintPanel();
-        redrawPreviewNow();
         if (typeof showToast === 'function') showToast('Blueprints imported!');
       } catch (err) {
         if (typeof showToast === 'function') showToast('Invalid blueprint JSON');
